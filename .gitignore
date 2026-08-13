@@ -1,0 +1,40 @@
+# Gradle output and caches
+.gradle/
+build/
+
+# Local test servers and runtime files
+run/
+*.log
+
+# IDE and editor settings
+.idea/
+.vscode/
+.fleet/
+*.iml
+*.ipr
+*.iws
+*.sublime-project
+*.sublime-workspace
+
+# AI assistant configuration and planning files
+.codex/
+.claude/
+.cursor/
+.windsurf/
+.continue/
+.aider*
+.github/copilot-instructions.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+PLAN.md
+improveplan.md
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Java and Python leftovers
+*.class
+__pycache__/
+*.py[cod]

@@ -1,0 +1,24 @@
+name: BindAC
+version: ${version}
+main: dev.bindac.BindACPlugin
+api-version: '1.21'
+description: Detects selected installed client mods using MC-265322 sign translation behavior.
+authors: [BindAC]
+commands:
+  bindac:
+    description: Manage BindAC and scan players
+    usage: /bindac <check|reload|list|result|mods|status>
+    aliases: [bac]
+permissions:
+  bindac.admin:
+    description: Reload and inspect BindAC
+    default: op
+  bindac.check:
+    description: Manually scan a player
+    default: op
+  bindac.alerts:
+    description: Receive detection alerts
+    default: op
+  bindac.bypass:
+    description: Never be scanned or acted on by BindAC
+    default: false
