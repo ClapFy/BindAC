@@ -1,0 +1,266 @@
+# IMPORTANT: a hit means the mod is installed, not that it was used on this server.
+# Only signatures verified against public source/assets are enabled by default.
+# Entries without a stable vanilla-visible key remain listed but disabled; do not enable
+# them until you add a verified `translate` or registered `keybind` probe.
+
+mods:
+  freecam:
+    display-name: "Freecam"
+    category: movement
+    enabled: true
+    blocked: true
+    match: any
+    probes:
+      - { type: keybind, key: "key.freecam.toggle" }
+      - { type: translate, key: "key.freecam.toggle" }
+
+  spectator-freecam:
+    display-name: "Spectator Freecam"
+    category: movement
+    enabled: true
+    blocked: true
+    match: any
+    probes:
+      - { type: keybind, key: "key.freecam.toggle_freecam" }
+
+  easy-freecam:
+    display-name: "Easy Freecam"
+    category: movement
+    enabled: true
+    blocked: true
+    match: any
+    probes:
+      - { type: keybind, key: "key.easy-freecam.toggle_freecam" }
+      - { type: translate, key: "message.easy-freecam.enabled" }
+
+  zergatul-freecam:
+    # No stable public 1.21.11 signature was verifiable at build time.
+    display-name: "Zergatul Freecam"
+    category: movement
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  freecam-yannis:
+    # No stable public 1.21.11 signature was verifiable at build time.
+    display-name: "Freecam by Yannis"
+    category: movement
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  wi-freecam:
+    # Current WI Freecam removes its keys from the vanilla keybind resolver.
+    display-name: "WI Freecam"
+    category: movement
+    enabled: false
+    blocked: true
+    match: any
+    probes:
+      - { type: keybind, key: "key.wi_freecam.toggle" }
+
+  meteor-client:
+    display-name: "Meteor Client"
+    category: cheat-client
+    enabled: true
+    blocked: true
+    match: any
+    probes:
+      - { type: translate, key: "key.meteor-client.open-gui" }
+      - { type: keybind, key: "key.meteor-client.open-gui" }
+
+  wurst-client:
+    # not reliably blockable via MC-265322 (mitigated in Wurst 7.41.1+)
+    display-name: "Wurst Client"
+    category: cheat-client
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  liquidbounce:
+    # LiquidBounce uses its own LanguageText system, not vanilla translation entries.
+    display-name: "LiquidBounce"
+    category: cheat-client
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  bleachhack:
+    # Current public source has no vanilla lang table or registered mod keybind.
+    display-name: "BleachHack"
+    category: cheat-client
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  aristois:
+    # Closed source / no stable vanilla-visible key verified.
+    display-name: "Aristois"
+    category: cheat-client
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  coffee-client:
+    # No stable 1.21.11 vanilla-visible key verified.
+    display-name: "Coffee Client"
+    category: cheat-client
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  cheatutils:
+    # No stable 1.21.11 vanilla-visible key verified.
+    display-name: "CheatUtils"
+    category: cheat-client
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  asteroid:
+    # No stable 1.21.11 vanilla-visible key verified.
+    display-name: "Asteroid"
+    category: cheat-client
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  advanced-xray:
+    display-name: "Advanced XRay"
+    category: xray
+    enabled: true
+    blocked: true
+    match: any
+    probes:
+      - { type: translate, key: "xray.config.toggle" }
+      - { type: translate, key: "xray.config.open" }
+
+  ate48-xray:
+    display-name: "X-Ray by ATE48"
+    category: xray
+    enabled: true
+    blocked: true
+    match: any
+    probes:
+      - { type: translate, key: "x13.mod.config" }
+      - { type: keybind, key: "x13.mod.config" }
+
+  chestesp:
+    display-name: "ChestESP"
+    category: xray
+    enabled: true
+    blocked: true
+    match: any
+    probes:
+      - { type: keybind, key: "key.chestesp.toggle" }
+      - { type: translate, key: "key.chestesp.toggle" }
+
+  tweakeroo:
+    display-name: "Tweakeroo"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  item-scroller:
+    display-name: "Item Scroller"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  accurate-block-placement:
+    display-name: "Accurate Block Placement"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  optifine:
+    display-name: "OptiFine"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes:
+      - { type: keybind, key: "of.key.zoom" }
+
+  voxelmap:
+    display-name: "VoxelMap"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  autototem:
+    # The current public AutoTotem mod has no lang entries or registered keybind.
+    # It is not detectable by MC-265322, so enabling this empty entry cannot scan it.
+    display-name: "AutoTotem"
+    category: utility
+    enabled: false
+    blocked: true
+    match: any
+    probes: []
+
+  autofish:
+    display-name: "AutoFish"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  world-downloader:
+    display-name: "World Downloader"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  dupersunited:
+    display-name: "DupersUnited"
+    category: utility
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  no-chat-reports:
+    display-name: "NoChatReports"
+    category: privacy
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  no-prying-eyes:
+    # Mitigation mod: it is represented by a no-response or clean result, not a key hit.
+    display-name: "NoPryingEyes"
+    category: privacy
+    enabled: false
+    blocked: false
+    match: any
+    probes: []
+
+  mod-detection-preventer:
+    # Mitigation mod: it is represented by a no-response or clean result, not a key hit.
+    display-name: "ModDetectionPreventer / ExploitPreventer"
+    category: privacy
+    enabled: false
+    blocked: false
+    match: any
+    probes: []

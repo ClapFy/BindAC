@@ -1,0 +1,60 @@
+# BindAC detects an installed mod, not whether it was used on this server.
+scan-on-join: true
+# Give the joining client time to load its target chunk before the editor packet arrives.
+scan-delay-ticks: 20
+# Seconds between automatic rescans of online players. 0 disables them. Note that a
+# repeated scan on the same connection tends to return the same answer, so this does
+# not compensate for a scan that missed a mod.
+rescan-interval-seconds: 0
+
+# One editor side contains exactly four lines. Values outside 1..4 are clamped.
+keys-per-sign: 4
+batch-delay-ticks: 1
+# How long to wait for a reply after the held sign is removed.
+response-timeout-ms: 3000
+# How long the real sign block entity stays alive after the editor is opened. A client
+# must render the editor and flatten its components before removal makes it submit the
+# lines. Too low and slower clients silently drop that batch's reply, which reads as a
+# partial scan (only some mods reported). Values are clamped to the known usable 1..10
+# tick range; longer holds have been observed to suppress replies instead of helping.
+sign-hold-ticks: 5
+# Preferred temporary probe position. If occupied, BindAC finds nearby air above the player.
+fake-sign-y: under-player # under-player | world-min | an integer Y value
+sign-side: front       # front | back
+
+# Detection rests on a single client-controlled reply, and resource packs or unrelated
+# mods can define the same translation key. New installations therefore only log. Switch
+# to KICK or COMMAND once you have watched the log and confirmed the results are right
+# for your server and the mod versions you care about.
+action: LOG_ONLY       # LOG_ONLY | KICK | COMMAND
+kick-message: "&cKicked: disallowed client mod installed (%mod%)."
+# Console commands run with full server authority. %player% expands to the player name
+# and %mod%/%mods% to signature ids; a value that is not a safe command argument skips
+# dispatch rather than being cleaned up. Entries with line breaks are rejected on load.
+command-on-detect: []
+# Kick when a scan returns no usable reply, regardless of `action`. Off by default:
+# a missing reply is not evidence of a mod and may simply mean lag or a privacy mod.
+kick-on-no-response: false
+# By default a scan stops as soon as one blocked mod is confirmed, which is all
+# enforcement needs and costs the fewest editor cycles. Set true to always probe the
+# whole registry so a detection reports every mod found, not just the first one.
+scan-all-mods: false
+
+alerts-in-chat: true
+alert-message: "&e%player% detected with installed mod(s): %mods%"
+log-to-file: true
+log-file: "detections.log"
+bypass-permission: bindac.bypass
+
+reporting:
+  # How long a scan result stays in memory, and how many are kept at once. Results are
+  # in-memory only and never survive a restart.
+  result-retention-minutes: 1440
+  max-stored-results: 10000
+
+performance:
+  # Scanning places real blocks, so these bound how much of that can happen at once.
+  # Requests above the limits queue rather than being dropped.
+  max-concurrent-scans: 16
+  max-scan-starts-per-tick: 4
+  max-queued-scans: 500
