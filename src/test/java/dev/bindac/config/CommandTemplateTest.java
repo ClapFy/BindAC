@@ -30,6 +30,12 @@ class CommandTemplateTest {
     }
 
     @Test
+    void parserSmugglingCharactersAreRejected() {
+        assertNotNull(CommandTemplate.validate("ban %player%\0op attacker"));
+        assertNotNull(CommandTemplate.validate("ban \u00a7cplayer"));
+    }
+
+    @Test
     void oversizedTemplatesAreRejected() {
         assertNotNull(CommandTemplate.validate("x".repeat(CommandTemplate.MAX_TEMPLATE_LENGTH + 1)));
         assertNull(CommandTemplate.validate("x".repeat(CommandTemplate.MAX_TEMPLATE_LENGTH)));

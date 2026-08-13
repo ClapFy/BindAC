@@ -138,7 +138,7 @@ final class DetectionLog {
                 Files.writeString(file, content, StandardCharsets.UTF_8,
                         StandardOpenOption.CREATE, StandardOpenOption.APPEND,
                         LinkOption.NOFOLLOW_LINKS);
-            } catch (IOException | UncheckedIOException failure) {
+            } catch (IOException | UncheckedIOException | UnsupportedOperationException failure) {
                 plugin.getLogger().warning(
                         "Could not append to the detection log: " + failure.getMessage());
             }

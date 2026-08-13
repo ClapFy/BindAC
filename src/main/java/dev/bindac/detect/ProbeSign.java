@@ -3,12 +3,17 @@ package dev.bindac.detect;
 import dev.bindac.config.Probe;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Sign;
 import org.bukkit.block.sign.Side;
 import org.bukkit.block.sign.SignSide;
 import org.bukkit.entity.Player;
+import org.bukkit.metadata.FixedMetadataValue;
+import org.bukkit.metadata.MetadataValue;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
 import java.util.logging.Logger;
@@ -23,13 +28,18 @@ import java.util.logging.Logger;
 final class ProbeSign {
     /** A sign side renders exactly four lines. */
     static final int LINES_PER_SIDE = 4;
+    private static final String SUPPORT_METADATA = "bindac-probe-owner";
 
     private final SignProbePackets packets;
+    private final JavaPlugin plugin;
     private final Logger logger;
+    private final NamespacedKey ownerKey;
 
-    ProbeSign(SignProbePackets packets, Logger logger) {
+    ProbeSign(SignProbePackets packets, JavaPlugin plugin) {
         this.packets = packets;
-        this.logger = logger;
+        this.plugin = plugin;
+        this.logger = plugin.getLogger();
+        this.ownerKey = new NamespacedKey(plugin, "probe-owner");
     }
 
     /**
@@ -46,12 +56,25 @@ final class ProbeSign {
                List<ScanSession.Assignment> assignments) {
         ScanSession.ProbeSite site = session.site();
         Block support = site.supportState().getBlock();
+        Block block = site.originalState().getBlock();
+
+        // A site is captured once and reused for every batch. Do not erase a block
+        // placed in the gap after the previous batch restored the world.
+        if (!block.getType().isAir()) {
+            throw new IllegalStateException("probe site changed before placement");
+        }
+        if (site.supportState().getType().isAir() && !support.getType().isAir()) {
+            throw new IllegalStateException("probe support site changed before placement");
+        }
+
         if (support.getType().isAir()) {
             support.setType(Material.BARRIER, false);
             batch.markSupportPlaced();
+            support.setMetadata(SUPPORT_METADATA,
+                    new FixedMetadataValue(plugin, batch.ownerToken()));
+            batch.markSupportOwned();
         }
 
-        Block block = site.originalState().getBlock();
         block.setType(Material.OAK_SIGN, false);
         batch.markSignPlaced();
 
@@ -65,7 +88,12 @@ final class ProbeSign {
                     ? probeComponent(assignments.get(line).probe())
                     : Component.empty());
         }
-        sign.update(true, false);
+        sign.getPersistentDataContainer().set(
+                ownerKey, PersistentDataType.STRING, batch.ownerToken());
+        if (!sign.update(true, false)) {
+            throw new IllegalStateException("temporary probe sign state did not update");
+        }
+        batch.markSignOwned();
 
         // Send the populated tile state explicitly. Otherwise the broadcast of the empty
         // sign placement can reach the client after our text and blank the probe.
@@ -92,10 +120,9 @@ final class ProbeSign {
      * still owns. Does nothing if this batch placed none.
      *
      * <p>Restoration force-applies a captured {@link BlockState}, which would happily
-     * overwrite whatever occupies the block now. Between placement and restore another
-     * plugin, a piston, or a player can legitimately change it. Each block is therefore
-     * checked against the material BindAC left there: anything else means ownership was
-     * lost and the current state is kept.
+     * overwrite whatever occupies the block now. Each temporary block therefore carries
+     * the batch's ownership marker. A missing or different marker means the current state
+     * is kept, even when its material still looks like one of BindAC's probe blocks.
      */
     boolean restoreWorld(ScanSession session, PendingBatch batch) {
         if (batch == null) {
@@ -103,24 +130,50 @@ final class ProbeSign {
         }
         ScanSession.ProbeSite site = session.site();
         if (batch.signPlaced()
-                && restoreIfOwned(site.originalState(), Material.OAK_SIGN, "probe sign")) {
+                && restoreSignIfOwned(site.originalState(), batch)) {
             batch.clearSignPlaced();
         }
         if (batch.supportPlaced()
-                && restoreIfOwned(site.supportState(), Material.BARRIER, "probe support block")) {
+                && restoreSupportIfOwned(site.supportState(), batch)) {
             batch.clearSupportPlaced();
         }
         return !batch.signPlaced() && !batch.supportPlaced();
     }
 
-    /** Returns true when the block was restored or is no longer owned by this scan. */
-    private boolean restoreIfOwned(BlockState captured, Material expected, String description) {
+    private boolean restoreSignIfOwned(BlockState captured, PendingBatch batch) {
         Block block = captured.getBlock();
-        if (block.getType() != expected) {
+        boolean owned = block.getType() == Material.OAK_SIGN;
+        if (owned && batch.signMarked()) {
+            owned = block.getState() instanceof Sign sign
+                    && batch.ownerToken().equals(sign.getPersistentDataContainer()
+                    .get(ownerKey, PersistentDataType.STRING));
+        }
+        return restoreIfOwned(captured, owned, "probe sign", batch.ownerToken());
+    }
+
+    private boolean restoreSupportIfOwned(BlockState captured, PendingBatch batch) {
+        Block block = captured.getBlock();
+        boolean owned = block.getType() == Material.BARRIER;
+        if (owned && batch.supportMarked()) {
+            owned = block.getMetadata(SUPPORT_METADATA).stream()
+                    .filter(value -> value.getOwningPlugin() == plugin)
+                    .map(MetadataValue::asString)
+                    .anyMatch(batch.ownerToken()::equals);
+        }
+        if (owned) {
+            block.removeMetadata(SUPPORT_METADATA, plugin);
+        }
+        return restoreIfOwned(captured, owned, "probe support block", batch.ownerToken());
+    }
+
+    /** Returns true when the block was restored or is no longer owned by this batch. */
+    private boolean restoreIfOwned(BlockState captured, boolean owned,
+                                   String description, String ownerToken) {
+        Block block = captured.getBlock();
+        if (!owned) {
             logger.warning("Leaving the " + description + " at " + block.getX() + ","
                     + block.getY() + "," + block.getZ() + " in " + block.getWorld().getName()
-                    + " alone: it now holds " + block.getType() + " rather than the expected "
-                    + expected + ", so BindAC no longer owns it");
+                    + " alone: its ownership marker no longer matches batch " + ownerToken);
             return true;
         }
         if (captured.update(true, false)) {

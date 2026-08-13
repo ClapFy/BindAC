@@ -44,7 +44,7 @@ public final class ScanManager {
                        ProbeJournal probeJournal) {
         this.plugin = plugin;
         this.actions = actions;
-        this.probeSign = new ProbeSign(packets, plugin.getLogger());
+        this.probeSign = new ProbeSign(packets, plugin);
         this.probeJournal = probeJournal;
         this.queue = new ScanQueue(plugin, plugin::settings, this::start);
     }
@@ -145,19 +145,35 @@ public final class ScanManager {
 
         ScanSession session = new ScanSession(
                 player.getUniqueId(), signatures, site, config.placement().frontSide());
-        try {
-            // Durable before the first world mutation: an abrupt process death after
-            // this point can be reconciled on the next enable.
-            probeJournal.add(session);
-        } catch (RuntimeException failure) {
-            reservations.remove(site.key(), player.getUniqueId());
+        sessions.put(player.getUniqueId(), session);
+        // Disk I/O stays off the server thread, but the first world mutation waits for
+        // durable persistence so an abrupt process death can still be reconciled.
+        probeJournal.add(session).whenComplete((ignored, failure) -> {
+            if (plugin.isEnabled()) {
+                Bukkit.getScheduler().runTask(plugin,
+                        () -> onJournalReady(session, failure));
+            }
+        });
+        return StartResult.STARTED;
+    }
+
+    private void onJournalReady(ScanSession session, Throwable failure) {
+        Player player = Bukkit.getPlayer(session.playerId());
+        if (failure != null) {
             plugin.getLogger().severe("Could not journal a probe site; scan skipped: "
                     + failure.getMessage());
-            return StartResult.ERROR;
+            if (sessions.remove(session.playerId(), session)) {
+                cleanUp(session);
+            }
+            return;
         }
-        sessions.put(player.getUniqueId(), session);
+        if (player == null || !isCurrent(player, session)) {
+            if (sessions.remove(session.playerId(), session)) {
+                cleanUp(session);
+            }
+            return;
+        }
         sendNextBatch(player, session);
-        return StartResult.STARTED;
     }
 
     /**
@@ -269,7 +285,13 @@ public final class ScanManager {
             return;
         }
         batch.cancelTasks();
-        probeSign.restore(player, session, batch);
+        boolean restored = probeSign.restore(player, session, batch);
+
+        if (!restored) {
+            session.markProtocolError();
+            complete(player, session);
+            return;
+        }
 
         if (DecisionEngine.isWholeBatchEmpty(lines, batch.size())) {
             session.markInconclusive();
@@ -319,13 +341,15 @@ public final class ScanManager {
      */
     private void abort(Player player, ScanSession session, PendingBatch batch, boolean protocolError) {
         batch.cancelTasks();
-        probeSign.restore(player, session, batch);
+        boolean restored = probeSign.restore(player, session, batch);
         if (protocolError) {
             session.markProtocolError();
         } else {
             session.markInconclusive();
         }
-        session.clearPending();
+        if (restored) {
+            session.clearPending();
+        }
         complete(player, session);
     }
 

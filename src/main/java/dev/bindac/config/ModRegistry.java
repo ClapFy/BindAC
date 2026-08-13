@@ -21,9 +21,11 @@ public final class ModRegistry {
 
     private final JavaPlugin plugin;
 
-    /** Replaced wholesale on reload; readers get a consistent list without locking. */
-    private volatile List<ModSignature> signatures = List.of();
-    private volatile List<ModSignature> enabled = List.of();
+    private record Snapshot(List<ModSignature> all, List<ModSignature> enabled) {
+    }
+
+    /** Replaced wholesale on reload; readers get a consistent pair without locking. */
+    private volatile Snapshot snapshot = new Snapshot(List.of(), List.of());
 
     public ModRegistry(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -62,10 +64,12 @@ public final class ModRegistry {
             }
         }
 
-        signatures = List.copyOf(loaded);
-        enabled = signatures.stream().filter(ModSignature::enabled).toList();
-        plugin.getLogger().info("Loaded " + signatures.size() + " mod signatures ("
-                + enabled.size() + " enabled)");
+        List<ModSignature> all = List.copyOf(loaded);
+        Snapshot reloaded = new Snapshot(
+                all, all.stream().filter(ModSignature::enabled).toList());
+        snapshot = reloaded;
+        plugin.getLogger().info("Loaded " + reloaded.all().size() + " mod signatures ("
+                + reloaded.enabled().size() + " enabled)");
     }
 
     private ModSignature readSignature(String id, ConfigurationSection section) {
@@ -116,11 +120,11 @@ public final class ModRegistry {
 
     /** Every entry in the file, including disabled ones. */
     public List<ModSignature> all() {
-        return signatures;
+        return snapshot.all();
     }
 
     /** Only the entries scans actually probe. */
     public List<ModSignature> enabled() {
-        return enabled;
+        return snapshot.enabled();
     }
 }

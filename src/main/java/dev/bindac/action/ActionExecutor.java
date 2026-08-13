@@ -52,7 +52,7 @@ public final class ActionExecutor {
         // operator opted in: no reply is not evidence of a mod. A protocol error is
         // excluded outright, because the probe never reached the client at all and
         // punishing someone for a server-side failure would be indefensible.
-        boolean actOnNoResponse = blocked.isEmpty() && inconclusive && !protocolError
+        boolean actOnNoResponse = detected.isEmpty() && inconclusive && !protocolError
                 && config.enforcement().kickOnNoResponse();
 
         ResolvedAction action = ResolvedAction.NONE;

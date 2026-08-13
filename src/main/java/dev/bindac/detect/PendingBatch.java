@@ -3,6 +3,7 @@ package dev.bindac.detect;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -16,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class PendingBatch {
     private final List<ScanSession.Assignment> assignments;
     private final AtomicBoolean claimed = new AtomicBoolean();
+    private final String ownerToken = UUID.randomUUID().toString();
 
     private volatile BukkitTask openTask;
     private volatile BukkitTask closeTask;
@@ -23,6 +25,8 @@ final class PendingBatch {
 
     private boolean signPlaced;
     private boolean supportPlaced;
+    private boolean signMarked;
+    private boolean supportMarked;
 
     PendingBatch(List<ScanSession.Assignment> assignments) {
         this.assignments = List.copyOf(assignments);
@@ -34,6 +38,10 @@ final class PendingBatch {
 
     int size() {
         return assignments.size();
+    }
+
+    String ownerToken() {
+        return ownerToken;
     }
 
     boolean claim() {
@@ -77,6 +85,14 @@ final class PendingBatch {
         this.supportPlaced = true;
     }
 
+    void markSignOwned() {
+        this.signMarked = true;
+    }
+
+    void markSupportOwned() {
+        this.supportMarked = true;
+    }
+
     boolean signPlaced() {
         return signPlaced;
     }
@@ -85,11 +101,21 @@ final class PendingBatch {
         return supportPlaced;
     }
 
+    boolean signMarked() {
+        return signMarked;
+    }
+
+    boolean supportMarked() {
+        return supportMarked;
+    }
+
     void clearSignPlaced() {
         this.signPlaced = false;
+        this.signMarked = false;
     }
 
     void clearSupportPlaced() {
         this.supportPlaced = false;
+        this.supportMarked = false;
     }
 }

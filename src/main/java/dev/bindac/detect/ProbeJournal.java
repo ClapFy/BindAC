@@ -13,6 +13,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** Durable list of probe blocks that may need repair after an unclean shutdown. */
 public final class ProbeJournal {
@@ -21,35 +25,45 @@ public final class ProbeJournal {
     private final BindACPlugin plugin;
     private final File file;
     private final YamlConfiguration yaml;
+    private final ExecutorService writer;
 
     public ProbeJournal(BindACPlugin plugin) {
         this.plugin = plugin;
         this.file = new File(plugin.getDataFolder(), FILE_NAME);
         this.yaml = YamlConfiguration.loadConfiguration(file);
+        this.writer = Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "BindAC-probe-journal");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
-    /** Records intent before either block is changed. Called only on the main thread. */
-    void add(ScanSession session) {
+    /** Records intent asynchronously; completion occurs only after durable persistence. */
+    CompletableFuture<Void> add(ScanSession session) {
         ScanSession.ProbeSite site = session.site();
         String path = "sites." + session.playerId();
-        yaml.set(path + ".world", site.worldId().toString());
-        yaml.set(path + ".x", site.position().getX());
-        yaml.set(path + ".y", site.position().getY());
-        yaml.set(path + ".z", site.position().getZ());
-        yaml.set(path + ".restore-support", site.supportState().getType().isAir());
-        save();
+        return CompletableFuture.runAsync(() -> {
+            yaml.set(path + ".world", site.worldId().toString());
+            yaml.set(path + ".x", site.position().getX());
+            yaml.set(path + ".y", site.position().getY());
+            yaml.set(path + ".z", site.position().getZ());
+            yaml.set(path + ".restore-support", site.supportState().getType().isAir());
+            save();
+        }, writer);
     }
 
-    /** Clears the entry only after ownership-aware restoration has run. */
+    /** Clears a restored entry without making the server thread wait for disk I/O. */
     void remove(ScanSession session) {
-        yaml.set("sites." + session.playerId(), null);
-        try {
-            save();
-        } catch (RuntimeException failure) {
-            // A stale record is safe: reconciliation only changes exact probe materials.
-            plugin.getLogger().warning("Could not clear the restored probe journal entry: "
-                    + failure.getMessage());
-        }
+        writer.execute(() -> {
+            yaml.set("sites." + session.playerId(), null);
+            try {
+                save();
+            } catch (RuntimeException failure) {
+                // A stale record is safe: reconciliation only changes exact probe materials.
+                plugin.getLogger().warning("Could not clear the restored probe journal entry: "
+                        + failure.getMessage());
+            }
+        });
     }
 
     /** Repairs exact probe materials left by a prior process and retains unavailable worlds. */
@@ -89,7 +103,25 @@ public final class ProbeJournal {
             }
             yaml.set(path, null);
         }
-        save();
+        try {
+            save();
+        } catch (RuntimeException failure) {
+            // Repairs already ran. Stale records only re-check exact probe materials.
+            plugin.getLogger().warning("Could not rewrite the probe journal after reconciliation: "
+                    + failure.getMessage());
+        }
+    }
+
+    /** Flushes queued updates during plugin shutdown. */
+    public void shutdown() {
+        writer.shutdown();
+        try {
+            if (!writer.awaitTermination(2, TimeUnit.SECONDS)) {
+                plugin.getLogger().warning("Probe journal did not finish flushing before shutdown");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void save() {

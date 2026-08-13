@@ -36,6 +36,7 @@ public final class BindACPlugin extends JavaPlugin {
     private ModRegistry modRegistry;
     private DetectionStore detectionStore;
     private ScanManager scanManager;
+    private ProbeJournal probeJournal;
     private ActionExecutor actionExecutor;
     private RescanScheduler rescanScheduler;
 
@@ -65,7 +66,7 @@ public final class BindACPlugin extends JavaPlugin {
             return;
         }
 
-        ProbeJournal probeJournal = new ProbeJournal(this);
+        probeJournal = new ProbeJournal(this);
         probeJournal.reconcile();
         actionExecutor = new ActionExecutor(this, detectionStore);
         scanManager = new ScanManager(this, new SignProbePackets(), actionExecutor, probeJournal);
@@ -88,6 +89,9 @@ public final class BindACPlugin extends JavaPlugin {
         }
         if (scanManager != null) {
             scanManager.cancelAll();
+        }
+        if (probeJournal != null) {
+            probeJournal.shutdown();
         }
         if (actionExecutor != null) {
             actionExecutor.shutdown();
