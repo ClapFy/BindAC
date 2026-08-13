@@ -39,6 +39,11 @@ public record PluginConfig(
             return Math.max(1L, (responseTimeoutMillis + 49L) / 50L);
         }
 
+        /** Delay from editor open through sign removal and the configured reply window. */
+        public long responseDeadlineTicks() {
+            return signHoldTicks + responseTimeoutTicks();
+        }
+
         public boolean rescanEnabled() {
             return rescanIntervalSeconds > 0;
         }

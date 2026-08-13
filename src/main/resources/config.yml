@@ -10,6 +10,7 @@ rescan-interval-seconds: 0
 # One editor side contains exactly four lines. Values outside 1..4 are clamped.
 keys-per-sign: 4
 batch-delay-ticks: 1
+# How long to wait for a reply after the held sign is removed.
 response-timeout-ms: 3000
 # How long the real sign block entity stays alive after the editor is opened. A client
 # must render the editor and flatten its components before removal makes it submit the

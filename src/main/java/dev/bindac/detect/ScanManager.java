@@ -265,7 +265,7 @@ public final class ScanManager {
                 () -> removeSign(session, batch), timing.signHoldTicks()));
 
         batch.trackTimeout(Bukkit.getScheduler().runTaskLater(plugin,
-                () -> onTimeout(session, batch), timing.responseTimeoutTicks()));
+                () -> onTimeout(session, batch), timing.responseDeadlineTicks()));
     }
 
     /** Removes the probe sign, which prompts the client to send its reply. */

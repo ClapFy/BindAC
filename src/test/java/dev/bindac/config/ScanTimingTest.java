@@ -20,6 +20,12 @@ class ScanTimingTest {
     }
 
     @Test
+    void responseDeadlineAlwaysFallsAfterSignRemoval() {
+        assertEquals(65L, timing(3000L).responseDeadlineTicks());
+        assertEquals(6L, timing(1L).responseDeadlineTicks());
+    }
+
+    @Test
     void rescanIsOffWhenTheIntervalIsZero() {
         assertFalse(rescan(0L).rescanEnabled());
         assertTrue(rescan(30L).rescanEnabled());

@@ -160,10 +160,12 @@ final class ProbeSign {
                     .map(MetadataValue::asString)
                     .anyMatch(batch.ownerToken()::equals);
         }
-        if (owned) {
+        boolean restored = restoreIfOwned(
+                captured, owned, "probe support block", batch.ownerToken());
+        if (owned && restored) {
             block.removeMetadata(SUPPORT_METADATA, plugin);
         }
-        return restoreIfOwned(captured, owned, "probe support block", batch.ownerToken());
+        return restored;
     }
 
     /** Returns true when the block was restored or is no longer owned by this batch. */
