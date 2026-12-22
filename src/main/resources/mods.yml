@@ -7,7 +7,7 @@
 # BindAC asks for every key both as a keybind and as a translation. A mod is reported as
 # detected only if one of its keys is a registered keybind, so give each signature at least
 # one key that the mod registers. Keys that only have a translation lead to "suspected",
-# which is logged and never acted on. Keys can be up to 64 characters long.
+# which is logged and causes no action by itself. Keys can be up to 64 characters long.
 
 mods:
   freecam:

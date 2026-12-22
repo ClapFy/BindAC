@@ -197,20 +197,36 @@ public final class ScanManager {
         scan.positions.add(site.position());
         try {
             if (held) {
-                sender.sendHeld(player, site, sheet);
+                sender.sendHeld(player, site, sheet, failure -> onSendFailure(scan, failure));
                 scan.heldSite = site;
                 scan.releaseTask = later(() -> release(scan), timing.signHoldTicks());
             } else {
-                sender.sendInstant(player, site, sheet);
+                sender.sendInstant(player, site, sheet, failure -> onSendFailure(scan, failure));
             }
         } catch (RuntimeException failure) {
-            plugin.getLogger().warning("Could not send a probe to " + player.getName()
-                    + ": " + failure.getMessage());
-            finish(scan, player, true);
+            failToSend(scan, player, failure);
             return;
         }
         long window = timing.replyWindowTicks(player.getPing()) + (held ? timing.signHoldTicks() : 0L);
         scan.nextTask = later(() -> advance(scan, scan.session.onTimeout()), window);
+    }
+
+    /** Called from the network thread; the scan itself ends on the main thread. */
+    private void onSendFailure(ActiveScan scan, RuntimeException failure) {
+        if (plugin.isEnabled()) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                Player player = Bukkit.getPlayer(scan.playerId);
+                if (player != null && isCurrent(scan)) {
+                    failToSend(scan, player, failure);
+                }
+            });
+        }
+    }
+
+    private void failToSend(ActiveScan scan, Player player, RuntimeException failure) {
+        plugin.getLogger().warning("Could not send a probe to " + player.getName()
+                + ": " + failure.getMessage());
+        finish(scan, player, true);
     }
 
     private void advance(ActiveScan scan, ScanSession.Step step) {

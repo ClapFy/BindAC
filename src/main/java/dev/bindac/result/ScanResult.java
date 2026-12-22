@@ -33,7 +33,7 @@ public record ScanResult(
         DETECTED,
         /**
          * The client knows a listed mod's text but has no confirmed keybind for it.
-         * Translation packs cause this without the mod, so it is never acted on.
+         * Translation packs cause this without the mod, so it causes no action by itself.
          */
         SUSPECTED,
         /**

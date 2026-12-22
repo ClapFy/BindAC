@@ -24,6 +24,8 @@ class ProbeTest {
                 () -> new Probe(Probe.Type.KEYBIND, "key.\u200btoggle"));
         assertThrows(IllegalArgumentException.class,
                 () -> new Probe(Probe.Type.KEYBIND, "key.\u00a7atoggle"));
+        assertThrows(IllegalArgumentException.class, () -> new Probe(
+                Probe.Type.KEYBIND, "key." + Character.toString(0xE0001) + "toggle"));
     }
 
     @Test

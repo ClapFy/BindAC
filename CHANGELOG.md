@@ -24,4 +24,4 @@
 
 ### Upgrading
 
-- 1.1.0 does not clean up probe signs that 1.0.0 left in the world. Before replacing the 1.0.0 jar, start the server once with all worlds loaded and stop it normally. If `plugins/BindAC/outstanding-probes.yml` lists no `sites` afterwards, it can be deleted. Otherwise, remove the oak sign, and any barrier below it, at the listed positions by hand.
+- 1.1.0 does not clean up probe signs that 1.0.0 left in the world. Before replacing the 1.0.0 jar, start the server once with all worlds loaded and stop it normally. If `plugins/BindAC/outstanding-probes.yml` lists no `sites` afterwards, it can be deleted. Otherwise, remove the oak signs at the listed positions by hand. Remove the barrier below a sign only if its entry says `restore-support: true`.

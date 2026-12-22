@@ -11,7 +11,7 @@ The sign editor opens and closes within one packet bundle, so the client answers
 | Result | Meaning |
 | --- | --- |
 | `detected` | A key of the mod is a registered keybind, confirmed by a second check. The configured action applies. |
-| `suspected` | The client has text for the mod but no confirmed keybind. Translation packs cause this. Logged only. |
+| `suspected` | The client has text for the mod but no confirmed keybind. Translation packs cause this, so it is only logged. If other keys got no trustworthy answer, `kick-on-no-response` still applies. |
 | `clean` | Every key got a trustworthy answer and none matched. |
 | `inconclusive` | The client stayed silent, or something rewrote its replies. |
 | `protocol_error` | The server could not carry out the scan. |

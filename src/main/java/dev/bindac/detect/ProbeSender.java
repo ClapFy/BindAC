@@ -22,6 +22,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Shows a probe sign to one client. The sign exists only in packets: the server's world is
@@ -34,8 +35,11 @@ final class ProbeSender {
      * <p>The client handles a bundle in one go, before it draws the next frame. It reads the
      * sign text when the editor opens and submits it when the editor closes, so it answers
      * without the editor being drawn.
+     *
+     * @param onFailure called on the network thread if the packets could not be written
      */
-    void sendInstant(Player player, ProbeSite site, ProbeSheet sheet) {
+    void sendInstant(Player player, ProbeSite site, ProbeSheet sheet,
+                     Consumer<RuntimeException> onFailure) {
         send(player, List.of(
                 new WrapperPlayServerBundle(),
                 signBlock(site),
@@ -43,15 +47,20 @@ final class ProbeSender {
                 new WrapperPlayServerOpenSignEditor(site.position(), true),
                 new WrapperPlayServerCloseWindow(0),
                 originalBlock(site),
-                new WrapperPlayServerBundle()));
+                new WrapperPlayServerBundle()), onFailure);
     }
 
-    /** Opens the editor and leaves it open until {@link #restore} removes the sign. */
-    void sendHeld(Player player, ProbeSite site, ProbeSheet sheet) {
+    /**
+     * Opens the editor and leaves it open until {@link #restore} removes the sign.
+     *
+     * @param onFailure called on the network thread if the packets could not be written
+     */
+    void sendHeld(Player player, ProbeSite site, ProbeSheet sheet,
+                  Consumer<RuntimeException> onFailure) {
         send(player, List.of(
                 signBlock(site),
                 signText(site, sheet),
-                new WrapperPlayServerOpenSignEditor(site.position(), true)));
+                new WrapperPlayServerOpenSignEditor(site.position(), true)), onFailure);
     }
 
     /**
@@ -65,15 +74,20 @@ final class ProbeSender {
         }
     }
 
-    private static void send(Player player, List<PacketWrapper<?>> packets) {
+    private static void send(Player player, List<PacketWrapper<?>> packets,
+                             Consumer<RuntimeException> onFailure) {
         User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
         if (user == null) {
             throw new IllegalStateException("the connection is not ready");
         }
         // Writing from the event loop keeps other packets from landing inside the bundle.
         ChannelHelper.runInEventLoop(user.getChannel(), () -> {
-            packets.forEach(user::writePacket);
-            user.flushPackets();
+            try {
+                packets.forEach(user::writePacket);
+                user.flushPackets();
+            } catch (RuntimeException failure) {
+                onFailure.accept(failure);
+            }
         });
     }
 

@@ -76,7 +76,7 @@ public final class ModRegistry {
         ModSignature.Match match = ModSignature.Match.parse(section.getString("match", "any"));
         List<Probe> probes = readProbes(id, section);
         // Dropping a key from an all-of rule would make the rule easier to match.
-        if (match == ModSignature.Match.ALL && probes.size() < section.getMapList("probes").size()) {
+        if (match == ModSignature.Match.ALL && probes.size() < section.getList("probes", List.of()).size()) {
             throw new IllegalArgumentException("match: all needs every probe to be valid");
         }
 

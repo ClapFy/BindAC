@@ -24,7 +24,7 @@ public record Probe(Type type, String key) {
                     "Probe key must not exceed " + MAX_KEY_LENGTH + " characters");
         }
         // Replies are read without these characters, so an echo of such a key would not match.
-        if (key.chars().anyMatch(character -> character == '\u00a7'
+        if (key.codePoints().anyMatch(character -> character == '\u00a7'
                 || Character.isISOControl(character)
                 || Character.getType(character) == Character.FORMAT)) {
             throw new IllegalArgumentException(
