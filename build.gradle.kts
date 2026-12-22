@@ -47,6 +47,7 @@ tasks {
     }
     test {
         useJUnitPlatform()
+        testLogging.events("failed")
     }
     shadowJar {
         archiveClassifier = ""
