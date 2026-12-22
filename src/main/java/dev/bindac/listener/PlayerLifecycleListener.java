@@ -5,6 +5,7 @@ import dev.bindac.detect.ScanManager;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 
@@ -27,6 +28,11 @@ public final class PlayerLifecycleListener implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin,
                 () -> scans.request(event.getPlayer(), false),
                 plugin.settings().timing().scanDelayTicks());
+    }
+
+    @EventHandler
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        scans.forgetPositions(event.getPlayer().getUniqueId());
     }
 
     @EventHandler

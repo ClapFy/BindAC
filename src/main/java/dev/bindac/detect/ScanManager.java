@@ -149,6 +149,18 @@ public final class ScanManager {
         return true;
     }
 
+    /**
+     * Stops treating sign edits at earlier probe positions as replies. Coordinates repeat in
+     * every world, so after a world change they could belong to a real sign. A reply lost
+     * this way times out and is asked for again.
+     */
+    public void forgetPositions(UUID playerId) {
+        ActiveScan scan = scans.get(playerId);
+        if (scan != null) {
+            scan.positions.clear();
+        }
+    }
+
     /** Ends a player's scan without a result and drops any queued request. */
     public void cancel(UUID playerId) {
         queue.remove(playerId);

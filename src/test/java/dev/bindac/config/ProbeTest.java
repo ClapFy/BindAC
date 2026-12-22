@@ -20,6 +20,10 @@ class ProbeTest {
                 () -> new Probe(Probe.Type.KEYBIND, "x".repeat(65)));
         assertThrows(IllegalArgumentException.class,
                 () -> new Probe(Probe.Type.KEYBIND, "key\ninvalid"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Probe(Probe.Type.KEYBIND, "key.\u200btoggle"));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Probe(Probe.Type.KEYBIND, "key.\u00a7atoggle"));
     }
 
     @Test

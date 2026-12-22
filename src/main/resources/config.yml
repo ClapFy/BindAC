@@ -1,7 +1,8 @@
 # BindAC detects an installed mod, not whether it was used on this server.
 scan-on-join: true
 # Lets a joining player get past the loading screen first. A player who is dead, still
-# loading, or using a container is scanned as soon as they are free.
+# loading, or using a container is scanned as soon as they are free. After five minutes
+# BindAC gives up until the next join, rescan, or /bindac check.
 scan-delay-ticks: 40
 # Seconds between automatic rescans of online players. 0 disables them. A scan closes the
 # screen a player has open, such as the chat box, so avoid short intervals.

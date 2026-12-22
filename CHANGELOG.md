@@ -19,8 +19,9 @@
 
 - Removed `keys-per-sign`, `batch-delay-ticks`, `fake-sign-y`, `sign-side`, and `scan-all-mods`. Leftover entries are ignored.
 - `scan-delay-ticks` now defaults to 40 and `sign-hold-ticks` to 4.
-- Keys in `mods.yml` can be up to 64 characters long.
+- Keys in `mods.yml` can be up to 64 characters long and cannot contain colour codes or invisible characters.
+- A `match: all` signature with an invalid key is skipped instead of being loaded without that key.
 
 ### Upgrading
 
-- Stop the server normally before replacing the 1.0.0 jar, so that 1.0.0 removes its probe signs. `plugins/BindAC/outstanding-probes.yml` can then be deleted.
+- 1.1.0 does not clean up probe signs that 1.0.0 left in the world. Before replacing the 1.0.0 jar, start the server once with all worlds loaded and stop it normally. If `plugins/BindAC/outstanding-probes.yml` lists no `sites` afterwards, it can be deleted. Otherwise, remove the oak sign, and any barrier below it, at the listed positions by hand.

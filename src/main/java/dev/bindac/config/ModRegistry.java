@@ -73,7 +73,12 @@ public final class ModRegistry {
     }
 
     private ModSignature readSignature(String id, ConfigurationSection section) {
+        ModSignature.Match match = ModSignature.Match.parse(section.getString("match", "any"));
         List<Probe> probes = readProbes(id, section);
+        // Dropping a key from an all-of rule would make the rule easier to match.
+        if (match == ModSignature.Match.ALL && probes.size() < section.getMapList("probes").size()) {
+            throw new IllegalArgumentException("match: all needs every probe to be valid");
+        }
 
         // A signature with no probes can never match, so leaving it enabled would only
         // cost editor cycles on every scan.
@@ -95,7 +100,7 @@ public final class ModRegistry {
                 section.getString("category", "utility"),
                 enabled,
                 section.getBoolean("blocked", false),
-                ModSignature.Match.parse(section.getString("match", "any")),
+                match,
                 probes,
                 onDetect);
     }
