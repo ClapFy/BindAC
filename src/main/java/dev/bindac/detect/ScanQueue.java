@@ -16,10 +16,8 @@ import java.util.function.Supplier;
 /**
  * Bounded dispatcher in front of {@link ScanManager#start}.
  *
- * <p>Join scans, manual checks, and periodic rescans all place real blocks, so starting
- * them the moment they are requested lets a join wave or a rescan tick mutate the world
- * hundreds of times in one tick. Requests are queued here instead and released a few per
- * tick, which turns a spike into flat background load.
+ * <p>A join wave or a rescan tick can request hundreds of scans at once. Requests are
+ * queued here and released a few per tick, which turns a spike into flat background load.
  *
  * <p>Administrative requests jump the queue but cannot starve it: they are taken from a
  * separate deque that shares the same per-tick budget.
@@ -108,11 +106,8 @@ final class ScanQueue {
     /**
      * Releases up to the per-tick budget, skipping requests that can no longer run.
      *
-     * <p>A request that comes back {@code ALREADY_RUNNING} or {@code SITE_CONFLICT} is
-     * dropped rather than requeued: both mean another scan already owns what this one
-     * needs, and requeuing would spin. {@code AT_CAPACITY} is different — it is purely
-     * temporary — so that request goes back to the front of its queue and the drain
-     * stops for this tick rather than burning the budget on certain failures.
+     * <p>{@code AT_CAPACITY} is temporary, so that request goes back to the front of its
+     * queue and the drain stops for this tick. Every other result settles the request.
      */
     private void drain() {
         PluginConfig.Performance limits = settings.get().performance();

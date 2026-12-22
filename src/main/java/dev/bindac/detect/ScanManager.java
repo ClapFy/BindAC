@@ -6,54 +6,80 @@ import dev.bindac.action.ActionExecutor;
 import dev.bindac.config.ModSignature;
 import dev.bindac.config.PluginConfig;
 import org.bukkit.Bukkit;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.scheduler.BukkitTask;
 
+import java.security.SecureRandom;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Drives scans: one session per player, probes sent a signful at a time.
- *
- * <p>Each batch places a real sign, opens its editor, then removes the sign so the
- * client submits the flattened lines. A batch ends on either the client's reply or a
- * timeout, whichever claims it first, and the world is restored on every exit path.
+ * Runs scans: sends each probe sign, collects the reply or times out, and hands the outcome
+ * to the {@link ActionExecutor}. {@link ScanSession} makes the decisions.
  *
  * <p>Everything except {@link #intercept} runs on the main server thread.
  */
 public final class ScanManager {
+    /** Ticks between checks while a player is dead, loading, or using a container. */
+    private static final long BUSY_RETRY_TICKS = 20L;
+    /** Gives up on a player who stays busy for five minutes. */
+    private static final int MAX_BUSY_RETRIES = 300;
+
     private final BindACPlugin plugin;
     private final ActionExecutor actions;
-    private final ProbeSign probeSign;
-    private final ProbeJournal probeJournal;
-    private final Map<UUID, ScanSession> sessions = new ConcurrentHashMap<>();
-
-    /**
-     * Probe blocks currently claimed by a running scan, mapped to their owner.
-     *
-     * <p>Two players in the same spot would otherwise pick the same block, and the
-     * second placement would capture the first one's temporary sign as the "original"
-     * state to restore. Keyed by world and position, since coordinates repeat per world.
-     */
-    private final Map<ScanSession.SiteKey, UUID> reservations = new ConcurrentHashMap<>();
-
+    private final ProbeSender sender = new ProbeSender();
+    private final SecureRandom random = new SecureRandom();
+    private final Map<UUID, ActiveScan> scans = new ConcurrentHashMap<>();
     private final ScanQueue queue;
 
-    public ScanManager(BindACPlugin plugin, SignProbePackets packets, ActionExecutor actions,
-                       ProbeJournal probeJournal) {
+    /** One player's running scan and its scheduled work. */
+    private static final class ActiveScan {
+        private final UUID playerId;
+        private final ScanSession session;
+        /** Read by the packet listener from the network thread. */
+        private final Set<Vector3i> positions = ConcurrentHashMap.newKeySet();
+
+        private ProbeSite heldSite;
+        private BukkitTask nextTask;
+        private BukkitTask releaseTask;
+        private int busyRetries;
+
+        private ActiveScan(UUID playerId, ScanSession session) {
+            this.playerId = playerId;
+            this.session = session;
+        }
+    }
+
+    /** What happened to a scan request. */
+    public enum StartResult {
+        STARTED,
+        BYPASSED,
+        OFFLINE,
+        NO_PROBES,
+        ALREADY_RUNNING,
+        /** Accepted and waiting for a free slot. */
+        QUEUED,
+        /** Already waiting; the duplicate request was ignored. */
+        ALREADY_QUEUED,
+        /** The queue is at its configured limit and rejected the request. */
+        QUEUE_FULL,
+        /** As many scans are already running as the configuration allows. */
+        AT_CAPACITY
+    }
+
+    public ScanManager(BindACPlugin plugin, ActionExecutor actions) {
         this.plugin = plugin;
         this.actions = actions;
-        this.probeSign = new ProbeSign(packets, plugin);
-        this.probeJournal = probeJournal;
         this.queue = new ScanQueue(plugin, plugin::settings, this::start);
     }
 
     /**
-     * Queues a scan instead of starting it immediately.
-     *
-     * <p>This is the entry point for joins and periodic rescans, which can otherwise
-     * request hundreds of scans in a single tick.
+     * Queues a scan.
      *
      * @param admin true for an operator-initiated check, which is served ahead of others
      */
@@ -64,7 +90,7 @@ public final class ScanManager {
         if (player.hasPermission(plugin.settings().bypassPermission())) {
             return StartResult.BYPASSED;
         }
-        if (sessions.containsKey(player.getUniqueId())) {
+        if (scans.containsKey(player.getUniqueId())) {
             return StartResult.ALREADY_RUNNING;
         }
         return queue.submit(player, admin);
@@ -77,40 +103,11 @@ public final class ScanManager {
 
     /** Number of scans currently running, for diagnostics. */
     public int activeScans() {
-        return sessions.size();
+        return scans.size();
     }
 
-    /** Why a scan request did not turn into a running scan. */
-    public enum StartResult {
-        STARTED,
-        BYPASSED,
-        OFFLINE,
-        NO_PROBES,
-        ALREADY_RUNNING,
-        /** Every candidate block near the player is already claimed by another scan. */
-        SITE_CONFLICT,
-        /** Accepted and waiting for a free slot in the dispatcher. */
-        QUEUED,
-        /** Already waiting in the queue; the duplicate request was ignored. */
-        ALREADY_QUEUED,
-        /** The queue is at its configured limit and rejected the request. */
-        QUEUE_FULL,
-        /** As many scans are already running as the configuration allows. */
-        AT_CAPACITY,
-        ERROR
-    }
-
-    /**
-     * Starts a scan immediately, replacing nothing: a player already being scanned is
-     * left alone.
-     *
-     * <p>Private on purpose. Callers go through {@link #request}, so every scan is paced
-     * by the dispatcher and no path can bypass the per-tick budget.
-     */
+    /** Starts a scan. Only the queue calls this, so every scan respects the limits. */
     private StartResult start(Player player) {
-        if (!player.isOnline()) {
-            return StartResult.OFFLINE;
-        }
         PluginConfig config = plugin.settings();
         if (player.hasPermission(config.bypassPermission())) {
             return StartResult.BYPASSED;
@@ -119,291 +116,194 @@ public final class ScanManager {
         if (signatures.isEmpty()) {
             return StartResult.NO_PROBES;
         }
-        // Restarting mid-scan would strand the previous session's sign, and a periodic
-        // rescan can easily land on a player who is still answering the last one.
-        if (sessions.containsKey(player.getUniqueId())) {
+        UUID playerId = player.getUniqueId();
+        if (scans.containsKey(playerId)) {
             return StartResult.ALREADY_RUNNING;
         }
-        // The queue paces how fast scans start; this caps how many run at once, which is
-        // what actually bounds concurrent probe blocks and pending scheduler tasks.
-        if (sessions.size() >= config.performance().maxConcurrentScans()) {
+        if (scans.size() >= config.performance().maxConcurrentScans()) {
             return StartResult.AT_CAPACITY;
         }
-
-        ScanSession.ProbeSite site =
-                ProbeSiteBuilder.create(player, config.placement().signY(), reservations::containsKey);
-        if (site == null) {
-            plugin.getLogger().warning(
-                    "No usable air block for a sign probe near " + player.getName() + "; scan skipped");
-            return StartResult.ERROR;
-        }
-        // The search above skips reserved candidates, but only this claim is atomic:
-        // another scan starting in the same tick could have taken the block in between.
-        if (reservations.putIfAbsent(site.key(), player.getUniqueId()) != null) {
-            return StartResult.SITE_CONFLICT;
-        }
-
-        ScanSession session = new ScanSession(
-                player.getUniqueId(), signatures, site, config.placement().frontSide());
-        sessions.put(player.getUniqueId(), session);
-        // Disk I/O stays off the server thread, but the first world mutation waits for
-        // durable persistence so an abrupt process death can still be reconciled.
-        probeJournal.add(session).whenComplete((ignored, failure) -> {
-            if (plugin.isEnabled()) {
-                Bukkit.getScheduler().runTask(plugin,
-                        () -> onJournalReady(session, failure));
-            }
-        });
+        ActiveScan scan = new ActiveScan(playerId, new ScanSession(signatures, random));
+        scans.put(playerId, scan);
+        sendNext(scan);
         return StartResult.STARTED;
-    }
-
-    private void onJournalReady(ScanSession session, Throwable failure) {
-        Player player = Bukkit.getPlayer(session.playerId());
-        if (failure != null) {
-            plugin.getLogger().severe("Could not journal a probe site; scan skipped: "
-                    + failure.getMessage());
-            if (sessions.remove(session.playerId(), session)) {
-                cleanUp(session);
-            }
-            return;
-        }
-        if (player == null || !isCurrent(player, session)) {
-            if (sessions.remove(session.playerId(), session)) {
-                cleanUp(session);
-            }
-            return;
-        }
-        sendNextBatch(player, session);
     }
 
     /**
      * Handles a sign update from the packet listener, off the main thread.
      *
-     * @return true if the packet was this plugin's probe reply and should be cancelled
+     * @return true if the packet answers a probe and must not reach the server
      */
-    public boolean intercept(Player player, Vector3i position, boolean frontSide, String[] lines) {
-        ScanSession session = sessions.get(player.getUniqueId());
-        if (session == null
-                || !session.site().position().equals(position)
-                || session.frontSide() != frontSide) {
-            // World changes cancel sessions synchronously on the main thread. This
-            // packet path intentionally reads only immutable/session-owned state and
-            // never calls player.getWorld() from Netty.
+    public boolean intercept(Player player, Vector3i position, String[] lines) {
+        ActiveScan scan = scans.get(player.getUniqueId());
+        if (scan == null || !scan.positions.contains(position)) {
             return false;
         }
-        PendingBatch batch = session.pending();
-        if (batch == null || !batch.claim()) {
-            // Either nothing is awaiting a reply, or the timeout already ended this
-            // batch. Still ours, so the packet is cancelled either way.
-            return true;
-        }
-
         String[] copy = lines == null ? new String[0] : lines.clone();
-        Bukkit.getScheduler().runTask(plugin, () -> onReply(session, batch, copy));
+        if (plugin.isEnabled()) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (isCurrent(scan)) {
+                    advance(scan, scan.session.onReply(copy));
+                }
+            });
+        }
         return true;
     }
 
-    /** Ends a player's scan, drops any queued request, and undoes its world changes. */
+    /**
+     * Stops treating sign edits at earlier probe positions as replies. Coordinates repeat in
+     * every world, so after a world change they could belong to a real sign. A reply lost
+     * this way times out and is asked for again.
+     */
+    public void forgetPositions(UUID playerId) {
+        ActiveScan scan = scans.get(playerId);
+        if (scan != null) {
+            scan.positions.clear();
+        }
+    }
+
+    /** Lets the player write on a sign they just placed where a probe was shown before. */
+    public void forgetPosition(UUID playerId, Block placed) {
+        ActiveScan scan = scans.get(playerId);
+        if (scan != null) {
+            scan.positions.remove(new Vector3i(placed.getX(), placed.getY(), placed.getZ()));
+        }
+    }
+
+    /** Ends a player's scan without a result and drops any queued request. */
     public void cancel(UUID playerId) {
         queue.remove(playerId);
-        ScanSession session = sessions.remove(playerId);
-        if (session != null) {
-            cleanUp(session);
+        ActiveScan scan = scans.remove(playerId);
+        if (scan != null) {
+            cleanUp(scan);
         }
     }
 
     /** Ends every running scan and clears the queue, for reload and shutdown. */
     public void cancelAll() {
         queue.clear();
-        List.copyOf(sessions.keySet()).forEach(this::cancel);
+        List.copyOf(scans.keySet()).forEach(this::cancel);
     }
 
-    private void sendNextBatch(Player player, ScanSession session) {
-        if (!isCurrent(player, session)) {
+    private void sendNext(ActiveScan scan) {
+        Player player = Bukkit.getPlayer(scan.playerId);
+        if (player == null || !isCurrent(scan)) {
             return;
         }
-        if (!session.hasMoreProbes()) {
-            complete(player, session);
-            return;
-        }
-
-        PendingBatch batch = session.beginNextBatch(plugin.settings().placement().keysPerSign());
-        try {
-            probeSign.place(player, session, batch, batch.assignments());
-        } catch (RuntimeException failure) {
-            plugin.getLogger().warning(
-                    "Could not place a sign probe for " + player.getName() + ": " + failure.getMessage());
-            abort(player, session, batch, true);
-            return;
-        }
-
-        // Give the client a tick to receive the block and its text before the editor
-        // opens on it.
-        batch.trackOpen(Bukkit.getScheduler().runTaskLater(plugin,
-                () -> openEditor(session, batch), 1L));
-    }
-
-    private void openEditor(ScanSession session, PendingBatch batch) {
-        Player player = currentPlayer(session, batch);
-        if (player == null) {
-            return;
-        }
-        try {
-            probeSign.open(player, session);
-        } catch (RuntimeException failure) {
-            plugin.getLogger().warning(
-                    "Could not open the sign editor for " + player.getName() + ": " + failure.getMessage());
-            abort(player, session, batch, true);
+        ProbeSite site = isBusy(player) ? null : ProbeSite.choose(player);
+        if (site == null) {
+            if (++scan.busyRetries > MAX_BUSY_RETRIES) {
+                finish(scan, player, true);
+            } else {
+                scan.nextTask = later(() -> sendNext(scan), BUSY_RETRY_TICKS);
+            }
             return;
         }
 
         PluginConfig.ScanTiming timing = plugin.settings().timing();
-
-        // ViaFabricPlus may defer the open onto the render thread, so the sign is held
-        // briefly: removing it is what makes the editor submit its flattened lines.
-        batch.trackClose(Bukkit.getScheduler().runTaskLater(plugin,
-                () -> removeSign(session, batch), timing.signHoldTicks()));
-
-        batch.trackTimeout(Bukkit.getScheduler().runTaskLater(plugin,
-                () -> onTimeout(session, batch), timing.responseDeadlineTicks()));
-    }
-
-    /** Removes the probe sign, which prompts the client to send its reply. */
-    private void removeSign(ScanSession session, PendingBatch batch) {
-        Player player = currentPlayer(session, batch);
-        if (player == null) {
-            return;
-        }
-        probeSign.restore(player, session, batch);
-    }
-
-    private void onReply(ScanSession session, PendingBatch batch, String[] lines) {
-        Player player = Bukkit.getPlayer(session.playerId());
-        if (player == null || !isCurrent(player, session) || session.pending() != batch) {
-            // The player left, or the session was cancelled, between the packet arriving
-            // and this task running. cancel() has already restored the world.
-            return;
-        }
-        batch.cancelTasks();
-        boolean restored = probeSign.restore(player, session, batch);
-
-        if (!restored) {
-            session.markProtocolError();
-            complete(player, session);
-            return;
-        }
-
-        if (DecisionEngine.isWholeBatchEmpty(lines, batch.size())) {
-            session.markInconclusive();
-        } else {
-            session.recordBatch(batch, lines);
-        }
-        session.clearPending();
-
-        // Enforcement only needs one confirmed blocked signature, and stopping there
-        // saves several editor cycles. scan-all-mods keeps probing so the report lists
-        // every mod the client resolved rather than the first in registry order.
-        if (!plugin.settings().enforcement().scanAllMods() && session.hasBlockedDetection()) {
-            complete(player, session);
-            return;
-        }
-        Bukkit.getScheduler().runTaskLater(plugin, () -> sendNextBatch(player, session),
-                plugin.settings().timing().batchDelayTicks());
-    }
-
-    private void onTimeout(ScanSession session, PendingBatch batch) {
-        if (session.pending() != batch || !batch.claim()) {
-            return;
-        }
-        Player player = Bukkit.getPlayer(session.playerId());
-        if (player == null || !isCurrent(player, session)) {
-            // The player vanished without a quit event reaching us first. Drop this
-            // session so its probe sign is never left standing in the world.
-            if (sessions.remove(session.playerId(), session)) {
-                cleanUp(session);
+        ProbeSheet sheet = scan.session.nextSheet();
+        boolean held = scan.session.needsCompatibilityDelivery();
+        scan.positions.add(site.position());
+        try {
+            if (held) {
+                sender.sendHeld(player, site, sheet, failure -> onSendFailure(scan, failure));
+                scan.heldSite = site;
+                scan.releaseTask = later(() -> release(scan), timing.signHoldTicks());
+            } else {
+                sender.sendInstant(player, site, sheet, failure -> onSendFailure(scan, failure));
             }
+        } catch (RuntimeException failure) {
+            failToSend(scan, player, failure);
             return;
         }
-        // A late reply cannot be told apart from the next batch's, since both use the
-        // same position. Ending the scan avoids attributing a stale packet to unrelated
-        // probes; the result stays explicitly inconclusive.
-        abort(player, session, batch);
+        long window = timing.replyWindowTicks(player.getPing()) + (held ? timing.signHoldTicks() : 0L);
+        scan.nextTask = later(() -> advance(scan, scan.session.onTimeout()), window);
     }
 
-    /** Restores the batch, marks the scan inconclusive, and reports what was gathered. */
-    private void abort(Player player, ScanSession session, PendingBatch batch) {
-        abort(player, session, batch, false);
+    /** Called from the network thread; the scan itself ends on the main thread. */
+    private void onSendFailure(ActiveScan scan, Throwable failure) {
+        if (plugin.isEnabled()) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                Player player = Bukkit.getPlayer(scan.playerId);
+                if (player != null && isCurrent(scan)) {
+                    failToSend(scan, player, failure);
+                }
+            });
+        }
+    }
+
+    private void failToSend(ActiveScan scan, Player player, Throwable failure) {
+        plugin.getLogger().warning("Could not send a probe to " + player.getName()
+                + ": " + failure.getMessage());
+        finish(scan, player, true);
+    }
+
+    private void advance(ActiveScan scan, ScanSession.Step step) {
+        if (!isCurrent(scan) || step == ScanSession.Step.WAIT) {
+            return;
+        }
+        cancelTask(scan.nextTask);
+        release(scan);
+        if (step == ScanSession.Step.SEND) {
+            sendNext(scan);
+            return;
+        }
+        Player player = Bukkit.getPlayer(scan.playerId);
+        if (player != null) {
+            finish(scan, player, false);
+        } else {
+            cancel(scan.playerId);
+        }
+    }
+
+    /** @param protocolError true if the scan could not be carried out, whatever the client did */
+    private void finish(ActiveScan scan, Player player, boolean protocolError) {
+        // Only the caller that removes the scan reports it, so it never reports twice.
+        if (scans.remove(scan.playerId, scan)) {
+            cleanUp(scan);
+            actions.finish(player, scan.session.outcome(), protocolError);
+        }
+    }
+
+    private void cleanUp(ActiveScan scan) {
+        cancelTask(scan.nextTask);
+        release(scan);
+    }
+
+    /** Takes a held sign away again, which makes the client close it and reply. */
+    private void release(ActiveScan scan) {
+        cancelTask(scan.releaseTask);
+        ProbeSite site = scan.heldSite;
+        scan.heldSite = null;
+        Player player = Bukkit.getPlayer(scan.playerId);
+        if (site != null && player != null) {
+            sender.restore(player, site);
+        }
     }
 
     /**
-     * @param protocolError true when the probe could not be carried out at all, as
-     *                      opposed to the client simply not answering
+     * Whether a probe would disturb the player or could not work right now. Closing the sign
+     * editor closes whatever screen is open, and the client ignores signs in chunks it has
+     * not received.
      */
-    private void abort(Player player, ScanSession session, PendingBatch batch, boolean protocolError) {
-        batch.cancelTasks();
-        boolean restored = probeSign.restore(player, session, batch);
-        if (protocolError) {
-            session.markProtocolError();
-        } else {
-            session.markInconclusive();
-        }
-        if (restored) {
-            session.clearPending();
-        }
-        complete(player, session);
+    private static boolean isBusy(Player player) {
+        InventoryType open = player.getOpenInventory().getType();
+        return player.isDead()
+                || (open != InventoryType.CRAFTING && open != InventoryType.CREATIVE)
+                || !player.isChunkSent(player.getChunk());
     }
 
-    private void complete(Player player, ScanSession session) {
-        // Only the caller that removes the session reports it, so a reply racing a
-        // cancel cannot produce two results for one scan.
-        if (!sessions.remove(session.playerId(), session)) {
-            return;
-        }
-        cleanUp(session);
-        actions.finish(player, session.detectedSignatures(),
-                session.isInconclusive(), session.isProtocolError());
+    private boolean isCurrent(ActiveScan scan) {
+        return scans.get(scan.playerId) == scan;
     }
 
-    /**
-     * Restores whatever a session left behind. The world is always put back; the view
-     * packet is sent only if the player is still connected to receive it.
-     */
-    private void cleanUp(ScanSession session) {
-        PendingBatch batch = session.pending();
-        if (batch != null) {
-            batch.cancelTasks();
-        }
-        boolean restored = probeSign.restoreWorld(session, batch);
-        if (restored) {
-            probeJournal.remove(session);
-        } else {
-            plugin.getLogger().warning("Keeping the probe journal entry for "
-                    + session.playerId() + " because world restoration failed");
-        }
-        session.clearPending();
-
-        Player player = Bukkit.getPlayer(session.playerId());
-        if (player != null && player.isOnline()) {
-            probeSign.restoreView(player, session);
-        }
-
-        // Released last, and only if this session is still the owner, so a scan that
-        // already restarted elsewhere cannot have its claim dropped by a late cleanup.
-        // Every teardown path reaches here, which is what makes the release idempotent.
-        reservations.remove(session.site().key(), session.playerId());
+    private BukkitTask later(Runnable task, long ticks) {
+        return Bukkit.getScheduler().runTaskLater(plugin, task, ticks);
     }
 
-    /** Returns the player only while this batch is still the live one. */
-    private Player currentPlayer(ScanSession session, PendingBatch batch) {
-        Player player = Bukkit.getPlayer(session.playerId());
-        if (player == null || !isCurrent(player, session)
-                || session.pending() != batch || batch.isClaimed()) {
-            return null;
+    private static void cancelTask(BukkitTask task) {
+        if (task != null) {
+            task.cancel();
         }
-        return player;
-    }
-
-    private boolean isCurrent(Player player, ScanSession session) {
-        return player.isOnline() && sessions.get(player.getUniqueId()) == session;
     }
 }

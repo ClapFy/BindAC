@@ -4,14 +4,14 @@ import java.util.Locale;
 import java.util.Objects;
 
 /**
- * A single translation or keybind key written to one sign line.
+ * A key that identifies a mod.
  *
- * <p>A vanilla client echoes an unknown key back verbatim; a client that has the
- * owning mod installed resolves it to display text instead. That difference is the
- * whole detection.
+ * <p>The type records how the mod uses the key. A scan always asks for both the keybind
+ * and the translation, because only the comparison shows whether the mod is installed.
  */
 public record Probe(Type type, String key) {
-    private static final int MAX_KEY_LENGTH = 256;
+    /** Keeps a client's echo of the key well inside the protocol's sign line limit. */
+    private static final int MAX_KEY_LENGTH = 64;
 
     public Probe {
         Objects.requireNonNull(type, "Probe type must not be null");
@@ -23,8 +23,12 @@ public record Probe(Type type, String key) {
             throw new IllegalArgumentException(
                     "Probe key must not exceed " + MAX_KEY_LENGTH + " characters");
         }
-        if (key.chars().anyMatch(Character::isISOControl)) {
-            throw new IllegalArgumentException("Probe key must not contain control characters");
+        // Replies are read without these characters, so an echo of such a key would not match.
+        if (key.codePoints().anyMatch(character -> character == '\u00a7'
+                || Character.isISOControl(character)
+                || Character.getType(character) == Character.FORMAT)) {
+            throw new IllegalArgumentException(
+                    "Probe key must not contain colour codes or invisible characters");
         }
     }
 

@@ -22,9 +22,8 @@ public final class SignUpdateListener extends PacketListenerAbstract {
         }
 
         WrapperPlayClientUpdateSign packet = new WrapperPlayClientUpdateSign(event);
-        if (scans.intercept(player, packet.getBlockPosition(), packet.isFrontText(), packet.getTextLines())) {
-            // By now the probe sign is gone from the world. Cancelling stops Paper from
-            // treating this expected reply as an invalid edit of the real block there.
+        if (scans.intercept(player, packet.getBlockPosition(), packet.getTextLines())) {
+            // The server has no sign there and would treat the reply as an invalid edit.
             event.setCancelled(true);
         }
     }

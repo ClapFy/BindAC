@@ -5,6 +5,7 @@ import dev.bindac.config.CommandTemplate;
 import dev.bindac.config.ModSignature;
 import dev.bindac.config.Permissions;
 import dev.bindac.config.PluginConfig;
+import dev.bindac.detect.ScanOutcome;
 import dev.bindac.result.ScanResult;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -40,20 +41,16 @@ public final class ActionExecutor {
     /**
      * Concludes a scan.
      *
-     * @param detected     signatures the client resolved, in registry order
-     * @param inconclusive true if any batch produced no usable reply
+     * @param protocolError true if the probe could not be sent, which is a server fault
      */
-    public void finish(Player player, List<ModSignature> detected,
-                       boolean inconclusive, boolean protocolError) {
+    public void finish(Player player, ScanOutcome outcome, boolean protocolError) {
         PluginConfig config = plugin.settings();
+        List<ModSignature> detected = outcome.detected();
+        ScanResult.Status status = statusOf(outcome, protocolError);
         List<ModSignature> blocked = detected.stream().filter(ModSignature::blocked).toList();
 
-        // An inconclusive scan is only actioned when nothing was confirmed and the
-        // operator opted in: no reply is not evidence of a mod. A protocol error is
-        // excluded outright, because the probe never reached the client at all and
-        // punishing someone for a server-side failure would be indefensible.
-        boolean actOnNoResponse = detected.isEmpty() && inconclusive && !protocolError
-                && config.enforcement().kickOnNoResponse();
+        boolean actOnNoResponse = config.enforcement().kickOnNoResponse()
+                && isUnanswered(outcome, protocolError);
 
         ResolvedAction action = ResolvedAction.NONE;
         if (!blocked.isEmpty()) {
@@ -62,13 +59,16 @@ public final class ActionExecutor {
             action = ResolvedAction.forNoResponse();
         }
 
-        List<String> names = detected.stream().map(ModSignature::displayName).toList();
+        List<ModSignature> reported =
+                status == ScanResult.Status.SUSPECTED ? outcome.suspected() : detected;
+        List<String> names = reported.stream().map(ModSignature::displayName).toList();
         ScanResult result = new ScanResult(
                 player.getUniqueId(),
                 player.getName(),
                 Instant.now(),
-                statusOf(detected, inconclusive, protocolError),
+                status,
                 names,
+                outcome.complete(),
                 action.isNothing() ? "NONE" : action.describe());
         store.put(result, config.reporting());
 
@@ -81,15 +81,26 @@ public final class ActionExecutor {
         record(player, result, names, config);
     }
 
-    private static ScanResult.Status statusOf(List<ModSignature> detected,
-                                              boolean inconclusive, boolean protocolError) {
-        if (!detected.isEmpty()) {
+    /**
+     * Whether {@code kick-on-no-response} covers this scan: nothing was confirmed and some
+     * keys never got a trustworthy answer. A suspicion neither causes nor prevents this. A
+     * protocol error is excluded, because a server fault says nothing about the player.
+     */
+    static boolean isUnanswered(ScanOutcome outcome, boolean protocolError) {
+        return outcome.detected().isEmpty() && !outcome.complete() && !protocolError;
+    }
+
+    static ScanResult.Status statusOf(ScanOutcome outcome, boolean protocolError) {
+        if (!outcome.detected().isEmpty()) {
             return ScanResult.Status.DETECTED;
         }
         if (protocolError) {
             return ScanResult.Status.PROTOCOL_ERROR;
         }
-        return inconclusive ? ScanResult.Status.INCONCLUSIVE : ScanResult.Status.CLEAN;
+        if (!outcome.suspected().isEmpty()) {
+            return ScanResult.Status.SUSPECTED;
+        }
+        return outcome.complete() ? ScanResult.Status.CLEAN : ScanResult.Status.INCONCLUSIVE;
     }
 
     private void apply(Player player, ResolvedAction action,
@@ -168,12 +179,23 @@ public final class ActionExecutor {
 
     /** Writes the outcome to console, the log file, and staff chat. */
     private void record(Player player, ScanResult result, List<String> names, PluginConfig config) {
-        if (!names.isEmpty()) {
+        if (result.status() == ScanResult.Status.DETECTED) {
             String mods = String.join(", ", names);
             String summary = player.getName() + " detected with installed mod(s): " + mods;
             plugin.getLogger().warning(summary);
             log.append(summary + " (action=" + result.action() + ")");
             alertStaff(player, names, mods, config);
+            return;
+        }
+
+        // Staff are not alerted: this is a hint for the log, not a detection.
+        if (result.status() == ScanResult.Status.SUSPECTED) {
+            String summary = player.getName() + " has text but no confirmed keybind for: "
+                    + String.join(", ", names) + " (a translation pack can cause this)"
+                    + (result.complete() ? "" : "; some keys got no trustworthy answer")
+                    + " (action=" + result.action() + ")";
+            plugin.getLogger().info(summary);
+            log.append(summary);
             return;
         }
 
@@ -185,7 +207,7 @@ public final class ActionExecutor {
             plugin.getLogger().warning(summary);
             log.append(summary);
         } else if (result.status() == ScanResult.Status.INCONCLUSIVE) {
-            String summary = player.getName() + " did not return a conclusive sign probe response"
+            String summary = player.getName() + " did not give a trustworthy answer"
                     + " (action=" + result.action() + ")";
             plugin.getLogger().warning(summary);
             log.append(summary);

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "dev.bindac"
-version = "1.0.0"
+version = "1.1.0"
 
 val pluginVersion = version.toString()
 
@@ -16,6 +16,8 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    // Provided by the server at runtime.
+    compileOnly("io.netty:netty-transport:4.1.118.Final")
     implementation("com.github.retrooper:packetevents-spigot:2.13.0")
 
     testImplementation(platform("org.junit:junit-bom:5.14.1"))
@@ -47,6 +49,7 @@ tasks {
     }
     test {
         useJUnitPlatform()
+        testLogging.events("failed")
     }
     shadowJar {
         archiveClassifier = ""

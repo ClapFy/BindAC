@@ -45,7 +45,7 @@ class CommandValidationLoadTest {
         PluginConfig config = PluginConfig.load(yaml);
 
         assertEquals(60_000L, config.timing().responseTimeoutMillis(),
-                "an unbounded timeout would pin a session and its probe block open");
+                "an unbounded timeout would pin a session open");
         assertEquals(1L, config.timing().signHoldTicks());
         assertFalse(config.warnings().isEmpty());
     }
@@ -71,27 +71,15 @@ class CommandValidationLoadTest {
     }
 
     @Test
-    void keysPerSignStaysWithinOneSignSide() {
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.set("keys-per-sign", 99);
-
-        PluginConfig config = PluginConfig.load(yaml);
-
-        assertEquals(4, config.placement().keysPerSign());
-    }
-
-    @Test
-    void invalidEnumsAndPlacementValuesProduceSafeFallbacks() {
+    void invalidValuesProduceSafeFallbacks() {
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.set("action", "ban");
-        yaml.set("fake-sign-y", "somewhere");
         yaml.set("bypass-permission", "  ");
 
         PluginConfig config = PluginConfig.load(yaml);
 
         assertEquals(DetectionAction.LOG_ONLY, config.enforcement().action());
-        assertEquals("under-player", config.placement().signY());
         assertEquals(Permissions.BYPASS, config.bypassPermission());
-        assertEquals(3, config.warnings().size());
+        assertEquals(2, config.warnings().size());
     }
 }

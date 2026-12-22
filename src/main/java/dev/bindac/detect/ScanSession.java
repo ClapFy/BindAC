@@ -1,155 +1,190 @@
 package dev.bindac.detect;
 
-import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
-import com.github.retrooper.packetevents.util.Vector3i;
 import dev.bindac.config.ModSignature;
 import dev.bindac.config.Probe;
-import org.bukkit.block.BlockState;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Optional;
+import java.util.Set;
+import java.util.random.RandomGenerator;
 
 /**
- * One player's in-progress scan: the probe queue, the results gathered so far, and
- * the world state that must be put back when it ends.
+ * The decision logic of one scan, without any server or network code.
  *
- * <p>All mutation happens on the main server thread. {@link #pending()} is volatile
- * only because the packet listener reads it off the netty thread to decide whether an
- * incoming sign update belongs to this scan.
+ * <p>A scan first surveys every key. Keys that look like registered keybinds are then asked
+ * again on a fresh sign, and only a matching second answer counts as a detection.
+ *
+ * <p>Signs that get no usable answer are sent again. A slow reply to an earlier attempt is
+ * still accepted, because its markers identify the sign it answers.
+ *
+ * <p>Not thread safe; the scan manager uses it on the main server thread only.
  */
 final class ScanSession {
-    private final UUID playerId;
+    static final int MAX_ATTEMPTS = 3;
+
+    /** What the caller should do next. */
+    enum Step { WAIT, SEND, DONE }
+
+    private enum Phase { SURVEY, CONFIRM, DONE }
+
+    private record Issued(int group, ProbeSheet sheet) {
+    }
+
     private final List<ModSignature> signatures;
-    private final List<Assignment> assignments;
+    private final RandomGenerator random;
+    private final List<Issued> issued = new ArrayList<>();
+    private final Map<String, KeyReading> readings = new HashMap<>();
+    private final Set<String> confirmed = new HashSet<>();
 
-    private final Map<String, List<Boolean>> results = new LinkedHashMap<>();
+    private Phase phase = Phase.SURVEY;
+    private List<List<String>> remaining;
+    private int group;
+    private int attempts;
+    private boolean complete = true;
+    private boolean compatibility;
 
-    private final ProbeSite site;
-    private final boolean frontSide;
-
-    private int nextAssignment;
-    private boolean inconclusive;
-    private boolean protocolError;
-    private volatile PendingBatch pending;
-
-    ScanSession(UUID playerId, List<ModSignature> signatures, ProbeSite site, boolean frontSide) {
-        this.playerId = playerId;
+    ScanSession(List<ModSignature> signatures, RandomGenerator random) {
         this.signatures = List.copyOf(signatures);
-        this.site = site;
-        this.frontSide = frontSide;
-        this.assignments = new ArrayList<>();
-
-        for (ModSignature signature : this.signatures) {
-            List<Probe> probes = signature.probes();
-            List<Boolean> values = new ArrayList<>(probes.size());
-            for (int index = 0; index < probes.size(); index++) {
-                assignments.add(new Assignment(signature, index, probes.get(index)));
-                values.add(false);
-            }
-            results.put(signature.id(), values);
+        this.random = random;
+        this.remaining = ProbeSheet.group(signatures.stream()
+                .flatMap(signature -> signature.probes().stream())
+                .map(Probe::key)
+                .distinct()
+                .toList());
+        if (remaining.isEmpty()) {
+            phase = Phase.DONE;
         }
     }
 
-    UUID playerId() {
-        return playerId;
-    }
-
-    ProbeSite site() {
-        return site;
-    }
-
-    boolean frontSide() {
-        return frontSide;
-    }
-
-    PendingBatch pending() {
-        return pending;
-    }
-
-    void clearPending() {
-        this.pending = null;
-    }
-
-    boolean isInconclusive() {
-        return inconclusive;
-    }
-
-    void markInconclusive() {
-        this.inconclusive = true;
-    }
-
-    boolean isProtocolError() {
-        return protocolError;
-    }
-
-    void markProtocolError() {
-        this.protocolError = true;
-        this.inconclusive = true;
-    }
-
-    boolean hasMoreProbes() {
-        return nextAssignment < assignments.size();
-    }
-
-    PendingBatch beginNextBatch(int size) {
-        int end = Math.min(nextAssignment + size, assignments.size());
-        PendingBatch batch = new PendingBatch(assignments.subList(nextAssignment, end));
-        nextAssignment = end;
-        this.pending = batch;
-        return batch;
-    }
-
-    void recordBatch(PendingBatch batch, String[] lines) {
-        List<Assignment> batched = batch.assignments();
-        for (int index = 0; index < batched.size(); index++) {
-            Assignment assignment = batched.get(index);
-            String returned = index < lines.length ? lines[index] : null;
-            boolean present = DecisionEngine.isPresent(assignment.probe().key(), returned);
-            results.get(assignment.signature().id()).set(assignment.probeIndex(), present);
+    /** Creates the next sign. Call only for a new session or after {@link Step#SEND}. */
+    ProbeSheet nextSheet() {
+        if (phase == Phase.DONE) {
+            throw new IllegalStateException("The scan is finished");
         }
+        attempts++;
+        ProbeSheet sheet = ProbeSheet.create(remaining.getFirst(), random);
+        issued.add(new Issued(group, sheet));
+        return sheet;
     }
 
-    boolean hasBlockedDetection() {
-        return signatures.stream()
-                .anyMatch(signature -> signature.blocked() && isPresent(signature));
-    }
-
-    List<ModSignature> detectedSignatures() {
-        return signatures.stream().filter(this::isPresent).toList();
-    }
-
-    private boolean isPresent(ModSignature signature) {
-        return signature.isPresent(results.get(signature.id()));
-    }
-
-    record Assignment(ModSignature signature, int probeIndex, Probe probe) {
+    /** Attempts made for the current sign, including the one in flight. */
+    int attempts() {
+        return attempts;
     }
 
     /**
-     * The block the probe sign temporarily replaces, plus the block below it.
-     *
-     * <p>{@code clientState} is the PacketEvents encoding of the original block, used
-     * to visually restore the player's view without waiting for a chunk resend.
-     *
-     * <p>{@code worldId} is what makes a site globally unique. Block coordinates repeat
-     * across worlds, so a bare position identifies neither a reservation nor the sender
-     * of a sign reply on its own.
+     * Whether to hold the sign for a few ticks instead of closing it at once. Used after
+     * silence, for clients that open screens later than the packet arrives.
      */
-    record ProbeSite(
-            UUID worldId,
-            Vector3i position,
-            WrappedBlockState clientState,
-            BlockState originalState,
-            BlockState supportState
-    ) {
-        SiteKey key() {
-            return new SiteKey(worldId, position);
+    boolean needsCompatibilityDelivery() {
+        return compatibility;
+    }
+
+    Step onReply(String[] lines) {
+        if (phase == Phase.DONE) {
+            return Step.DONE;
+        }
+        for (Issued candidate : issued) {
+            if (candidate.sheet().isAnsweredBy(lines)) {
+                if (candidate.group() != group) {
+                    return Step.WAIT;
+                }
+                Optional<Map<String, KeyReading>> answer = candidate.sheet().read(lines);
+                return answer.isPresent() ? accept(answer.get()) : retry();
+            }
+        }
+        return retry();
+    }
+
+    Step onTimeout() {
+        if (phase == Phase.DONE) {
+            return Step.DONE;
+        }
+        compatibility = true;
+        return retry();
+    }
+
+    private Step retry() {
+        if (attempts < MAX_ATTEMPTS) {
+            return Step.SEND;
+        }
+        // A client that spoiled every attempt will spoil the next sign too.
+        complete = false;
+        return phase == Phase.SURVEY ? beginConfirmation() : finish();
+    }
+
+    private Step accept(Map<String, KeyReading> answer) {
+        if (phase == Phase.SURVEY) {
+            readings.putAll(answer);
+        } else {
+            answer.forEach(this::confirm);
+        }
+        remaining = remaining.subList(1, remaining.size());
+        startGroup();
+        if (!remaining.isEmpty()) {
+            return Step.SEND;
+        }
+        return phase == Phase.SURVEY ? beginConfirmation() : finish();
+    }
+
+    private void confirm(String key, KeyReading second) {
+        if (second.equals(readings.get(key))) {
+            confirmed.add(key);
+        } else {
+            // The client contradicted itself, so neither answer means anything.
+            readings.put(key, new KeyReading(KeyReading.Level.UNKNOWN, ""));
         }
     }
 
-    record SiteKey(UUID worldId, Vector3i position) {
+    private Step beginConfirmation() {
+        List<String> candidates = readings.entrySet().stream()
+                .filter(entry -> entry.getValue().level() == KeyReading.Level.REGISTERED)
+                .map(Map.Entry::getKey)
+                .sorted()
+                .toList();
+        if (candidates.isEmpty()) {
+            return finish();
+        }
+        phase = Phase.CONFIRM;
+        remaining = ProbeSheet.group(candidates);
+        startGroup();
+        return Step.SEND;
+    }
+
+    private void startGroup() {
+        group++;
+        attempts = 0;
+    }
+
+    private Step finish() {
+        phase = Phase.DONE;
+        return Step.DONE;
+    }
+
+    ScanOutcome outcome() {
+        List<ModSignature> detected = new ArrayList<>();
+        List<ModSignature> suspected = new ArrayList<>();
+        for (ModSignature signature : signatures) {
+            List<String> keys = signature.probes().stream().map(Probe::key).toList();
+            // Any key that resolved counts towards the match mode, but a detection also
+            // needs at least one confirmed keybind.
+            boolean matched = signature.isPresent(keys.stream().map(this::isResolved).toList());
+            if (matched) {
+                (keys.stream().anyMatch(confirmed::contains) ? detected : suspected).add(signature);
+            }
+        }
+        boolean answered = readings.values().stream()
+                .noneMatch(reading -> reading.level() == KeyReading.Level.UNKNOWN);
+        return new ScanOutcome(detected, suspected, phase == Phase.DONE && complete && answered);
+    }
+
+    private boolean isResolved(String key) {
+        KeyReading reading = readings.get(key);
+        return reading != null && (reading.level() == KeyReading.Level.REGISTERED
+                || reading.level() == KeyReading.Level.LANGUAGE_ONLY);
     }
 }

@@ -90,7 +90,7 @@ public final class BindACCommand implements CommandExecutor, TabCompleter {
         if (denied(sender, Permissions.ADMIN)) {
             return;
         }
-        // Sessions capture placement settings, so they cannot safely span a reload.
+        // A running scan holds the old signatures.
         scans.cancelAll();
         try {
             plugin.reloadSettings();
@@ -149,11 +149,12 @@ public final class BindACCommand implements CommandExecutor, TabCompleter {
             return;
         }
         ScanResult result = found.get();
-        String mods = result.detectedMods().isEmpty()
+        String mods = result.mods().isEmpty()
                 ? "none"
-                : String.join(", ", result.detectedMods());
+                : String.join(", ", result.mods());
         send(sender, result.playerName() + ": " + result.status().name().toLowerCase(Locale.ROOT)
-                + ", installed mod hits=" + mods
+                + ", mods=" + mods
+                + (result.complete() ? "" : ", incomplete")
                 + ", action=" + result.action()
                 + ", time=" + TIME.format(result.timestamp()));
     }
@@ -171,8 +172,7 @@ public final class BindACCommand implements CommandExecutor, TabCompleter {
         send(sender, "- signatures: " + plugin.modRegistry().enabled().size() + " enabled of "
                 + plugin.modRegistry().all().size() + " total");
         send(sender, "- action: " + config.enforcement().action()
-                + ", kick-on-no-response=" + config.enforcement().kickOnNoResponse()
-                + ", scan-all-mods=" + config.enforcement().scanAllMods());
+                + ", kick-on-no-response=" + config.enforcement().kickOnNoResponse());
         send(sender, "- rescan: " + (config.timing().rescanEnabled()
                 ? "every " + config.timing().rescanIntervalSeconds() + "s"
                 : "disabled"));

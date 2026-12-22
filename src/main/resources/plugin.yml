@@ -2,7 +2,7 @@ name: BindAC
 version: ${version}
 main: dev.bindac.BindACPlugin
 api-version: '1.21'
-description: Detects selected installed client mods using MC-265322 sign translation behavior.
+description: Detects selected installed client mods through sign translation (MC-265322).
 authors: [BindAC]
 commands:
   bindac:
