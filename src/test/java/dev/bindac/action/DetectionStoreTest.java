@@ -94,7 +94,7 @@ class DetectionStoreTest {
     }
 
     private static ScanResult result(UUID id, String name, Instant when) {
-        return new ScanResult(id, name, when, ScanResult.Status.CLEAN, List.of(), "NONE");
+        return new ScanResult(id, name, when, ScanResult.Status.CLEAN, List.of(), true, "NONE");
     }
 
     private static PluginConfig.Reporting reporting(long retentionMinutes, int maxResults) {

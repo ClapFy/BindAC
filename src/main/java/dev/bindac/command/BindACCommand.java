@@ -154,6 +154,7 @@ public final class BindACCommand implements CommandExecutor, TabCompleter {
                 : String.join(", ", result.mods());
         send(sender, result.playerName() + ": " + result.status().name().toLowerCase(Locale.ROOT)
                 + ", mods=" + mods
+                + (result.complete() ? "" : ", incomplete")
                 + ", action=" + result.action()
                 + ", time=" + TIME.format(result.timestamp()));
     }

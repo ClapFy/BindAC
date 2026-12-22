@@ -8,8 +8,10 @@ import java.util.UUID;
  * The outcome of one finished scan.
  *
  * <p>{@code mods} lists the detected mods, or the suspected ones for
- * {@link Status#SUSPECTED}. {@link Status#DETECTED} means the listed mods are <em>installed</em> on the
- * client. It is not evidence that they were used on this server.
+ * {@link Status#SUSPECTED}. {@link Status#DETECTED} means the listed mods are
+ * <em>installed</em> on the client. It is not evidence that they were used on this server.
+ *
+ * @param complete false if some keys never got a trustworthy answer, whatever the status
  */
 public record ScanResult(
         UUID playerId,
@@ -17,6 +19,7 @@ public record ScanResult(
         Instant timestamp,
         Status status,
         List<String> mods,
+        boolean complete,
         String action
 ) {
     public ScanResult {

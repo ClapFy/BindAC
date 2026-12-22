@@ -23,7 +23,7 @@ kick-message: "&cKicked: disallowed client mod installed (%mod%)."
 # and %mod%/%mods% to signature ids; a value that is not a safe command argument skips
 # dispatch rather than being cleaned up. Entries with line breaks are rejected on load.
 command-on-detect: []
-# Kick when a scan gets no trustworthy reply, regardless of `action`. Off by default,
+# Kick when nothing was detected but some keys got no trustworthy reply, whatever `action` is. Off by default,
 # because privacy mods and mods that rewrite packets cause this without any cheat.
 kick-on-no-response: false
 

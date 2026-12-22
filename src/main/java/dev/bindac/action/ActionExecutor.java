@@ -49,12 +49,8 @@ public final class ActionExecutor {
         ScanResult.Status status = statusOf(outcome, protocolError);
         List<ModSignature> blocked = detected.stream().filter(ModSignature::blocked).toList();
 
-        // An inconclusive scan is only actioned when nothing was confirmed and the
-        // operator opted in: no reply is not evidence of a mod. A protocol error is
-        // excluded outright, because the probe never reached the client at all and
-        // punishing someone for a server-side failure would be indefensible.
-        boolean actOnNoResponse = status == ScanResult.Status.INCONCLUSIVE
-                && config.enforcement().kickOnNoResponse();
+        boolean actOnNoResponse = config.enforcement().kickOnNoResponse()
+                && isUnanswered(outcome, protocolError);
 
         ResolvedAction action = ResolvedAction.NONE;
         if (!blocked.isEmpty()) {
@@ -72,6 +68,7 @@ public final class ActionExecutor {
                 Instant.now(),
                 status,
                 names,
+                outcome.complete(),
                 action.isNothing() ? "NONE" : action.describe());
         store.put(result, config.reporting());
 
@@ -82,6 +79,15 @@ public final class ActionExecutor {
         }
 
         record(player, result, names, config);
+    }
+
+    /**
+     * Whether {@code kick-on-no-response} covers this scan: nothing was confirmed and some
+     * keys never got a trustworthy answer. A suspicion neither causes nor prevents this. A
+     * protocol error is excluded, because a server fault says nothing about the player.
+     */
+    static boolean isUnanswered(ScanOutcome outcome, boolean protocolError) {
+        return outcome.detected().isEmpty() && !outcome.complete() && !protocolError;
     }
 
     static ScanResult.Status statusOf(ScanOutcome outcome, boolean protocolError) {
@@ -185,7 +191,9 @@ public final class ActionExecutor {
         // Staff are not alerted: this is a hint for the log, not a detection.
         if (result.status() == ScanResult.Status.SUSPECTED) {
             String summary = player.getName() + " has text but no confirmed keybind for: "
-                    + String.join(", ", names) + " (a translation pack can cause this; no action)";
+                    + String.join(", ", names) + " (a translation pack can cause this)"
+                    + (result.complete() ? "" : "; some keys got no trustworthy answer")
+                    + " (action=" + result.action() + ")";
             plugin.getLogger().info(summary);
             log.append(summary);
             return;

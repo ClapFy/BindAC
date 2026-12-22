@@ -104,6 +104,19 @@ class DetectionTest {
     }
 
     @Test
+    void longTranslationsStayBelowTheProtocolLineLimit() {
+        SimulatedClient client = new SimulatedClient();
+        List<String> keys = SIGNATURES.stream().flatMap(signature -> signature.probes().stream())
+                .map(Probe::key).distinct().toList();
+        keys.forEach(key -> client.registers(key, "L".repeat(40), "K".repeat(40)));
+        for (List<String> group : ProbeSheet.group(keys)) {
+            for (String line : client.answer(ProbeSheet.create(group, new Random(1)), false).getFirst()) {
+                assertTrue(line.length() <= 384, "line of " + line.length() + " characters");
+            }
+        }
+    }
+
+    @Test
     void repliesStayBelowTheProtocolLineLimit() {
         // The longest key that Probe accepts, with the longest possible decoy.
         String longest = "k".repeat(62) + ".k";
