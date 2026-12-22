@@ -17,7 +17,7 @@ class ProbeTest {
         assertThrows(IllegalArgumentException.class, () -> new Probe(Probe.Type.KEYBIND, null));
         assertThrows(NullPointerException.class, () -> new Probe(null, "key"));
         assertThrows(IllegalArgumentException.class,
-                () -> new Probe(Probe.Type.KEYBIND, "x".repeat(257)));
+                () -> new Probe(Probe.Type.KEYBIND, "x".repeat(65)));
         assertThrows(IllegalArgumentException.class,
                 () -> new Probe(Probe.Type.KEYBIND, "key\ninvalid"));
     }

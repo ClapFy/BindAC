@@ -8,8 +8,6 @@ import dev.bindac.config.DetectionAction;
 import dev.bindac.config.ModRegistry;
 import dev.bindac.config.PluginConfig;
 import dev.bindac.detect.ScanManager;
-import dev.bindac.detect.ProbeJournal;
-import dev.bindac.detect.SignProbePackets;
 import dev.bindac.detect.SignUpdateListener;
 import dev.bindac.listener.PlayerLifecycleListener;
 import io.github.retrooper.packetevents.factory.spigot.SpigotPacketEventsBuilder;
@@ -36,7 +34,6 @@ public final class BindACPlugin extends JavaPlugin {
     private ModRegistry modRegistry;
     private DetectionStore detectionStore;
     private ScanManager scanManager;
-    private ProbeJournal probeJournal;
     private ActionExecutor actionExecutor;
     private RescanScheduler rescanScheduler;
 
@@ -66,10 +63,8 @@ public final class BindACPlugin extends JavaPlugin {
             return;
         }
 
-        probeJournal = new ProbeJournal(this);
-        probeJournal.reconcile();
         actionExecutor = new ActionExecutor(this, detectionStore);
-        scanManager = new ScanManager(this, new SignProbePackets(), actionExecutor, probeJournal);
+        scanManager = new ScanManager(this, actionExecutor);
         rescanScheduler = new RescanScheduler(this, scanManager);
 
         PacketEvents.getAPI().getEventManager().registerListener(new SignUpdateListener(scanManager));
@@ -89,9 +84,6 @@ public final class BindACPlugin extends JavaPlugin {
         }
         if (scanManager != null) {
             scanManager.cancelAll();
-        }
-        if (probeJournal != null) {
-            probeJournal.shutdown();
         }
         if (actionExecutor != null) {
             actionExecutor.shutdown();
@@ -130,9 +122,8 @@ public final class BindACPlugin extends JavaPlugin {
     private void warnAboutEnforcement() {
         PluginConfig.Enforcement enforcement = settings.enforcement();
         if (enforcement.action() == DetectionAction.KICK) {
-            getLogger().warning("action: KICK is enabled. Players will be disconnected on a single"
-                    + " client-controlled reply, which resource packs and unrelated mods can also"
-                    + " produce. Verify with LOG_ONLY before relying on this.");
+            getLogger().warning("action: KICK is enabled. Players with a confirmed blocked mod"
+                    + " will be disconnected. Try LOG_ONLY first to see who that affects.");
         }
         if (enforcement.action() == DetectionAction.COMMAND && !enforcement.commands().isEmpty()) {
             getLogger().warning("action: COMMAND is enabled. " + enforcement.commands().size()

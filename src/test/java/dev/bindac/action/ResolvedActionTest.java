@@ -61,6 +61,6 @@ class ResolvedActionTest {
     }
 
     private static PluginConfig.Enforcement enforcement(DetectionAction action) {
-        return new PluginConfig.Enforcement(action, "kicked", List.of(), false, false);
+        return new PluginConfig.Enforcement(action, "kicked", List.of(), false);
     }
 }

@@ -7,7 +7,8 @@ import java.util.UUID;
 /**
  * The outcome of one finished scan.
  *
- * <p>{@link Status#DETECTED} means the listed mods are <em>installed</em> on the
+ * <p>{@code mods} lists the detected mods, or the suspected ones for
+ * {@link Status#SUSPECTED}. {@link Status#DETECTED} means the listed mods are <em>installed</em> on the
  * client. It is not evidence that they were used on this server.
  */
 public record ScanResult(
@@ -15,27 +16,31 @@ public record ScanResult(
         String playerName,
         Instant timestamp,
         Status status,
-        List<String> detectedMods,
+        List<String> mods,
         String action
 ) {
     public ScanResult {
-        detectedMods = List.copyOf(detectedMods);
+        mods = List.copyOf(mods);
     }
 
     public enum Status {
-        /** Every probe came back raw, so no flagged mod resolved. */
+        /** Every key got a trustworthy answer and none belongs to a listed mod. */
         CLEAN,
-        /** At least one flagged signature resolved. */
+        /** At least one listed mod was confirmed in two rounds. */
         DETECTED,
         /**
-         * The client did not give a usable answer: a timeout, or a reply whose lines
-         * were all blank. Says nothing either way about what is installed.
+         * The client knows a listed mod's text but has no confirmed keybind for it.
+         * Translation packs cause this without the mod, so it is never acted on.
+         */
+        SUSPECTED,
+        /**
+         * The client did not give a usable answer: it stayed silent, or
+         * something rewrote its replies. Says nothing about what is installed.
          */
         INCONCLUSIVE,
         /**
-         * The scan could not be carried out at all, because the probe sign could not be
-         * placed or its editor could not be opened. A server-side fault rather than
-         * anything about the client, so it must never be read as evidence.
+         * The scan could not be carried out at all, because the probe could not be
+         * sent. A server-side fault, so it must never be read as evidence.
          */
         PROTOCOL_ERROR
     }

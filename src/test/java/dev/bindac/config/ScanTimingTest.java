@@ -8,21 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ScanTimingTest {
     @Test
-    void timeoutRoundsUpToWholeTicks() {
-        assertEquals(60L, timing(3000L).responseTimeoutTicks());
-        assertEquals(2L, timing(51L).responseTimeoutTicks());
+    void replyWindowRoundsUpToWholeTicks() {
+        assertEquals(60L, timing(3000L).replyWindowTicks(0));
+        assertEquals(2L, timing(51L).replyWindowTicks(0));
+        assertEquals(1L, timing(0L).replyWindowTicks(-1));
     }
 
     @Test
-    void timeoutIsNeverLessThanOneTick() {
-        assertEquals(1L, timing(1L).responseTimeoutTicks());
-        assertEquals(1L, timing(0L).responseTimeoutTicks());
-    }
-
-    @Test
-    void responseDeadlineAlwaysFallsAfterSignRemoval() {
-        assertEquals(65L, timing(3000L).responseDeadlineTicks());
-        assertEquals(6L, timing(1L).responseDeadlineTicks());
+    void replyWindowGrowsWithPingUpToALimit() {
+        assertEquals(140L, timing(3000L).replyWindowTicks(1000));
+        assertEquals(1200L, timing(3000L).replyWindowTicks(Integer.MAX_VALUE));
     }
 
     @Test
@@ -44,10 +39,10 @@ class ScanTimingTest {
     }
 
     private static PluginConfig.ScanTiming timing(long timeoutMillis) {
-        return new PluginConfig.ScanTiming(true, 20L, 0L, 1L, timeoutMillis, 5L);
+        return new PluginConfig.ScanTiming(true, 40L, 0L, timeoutMillis, 4L);
     }
 
     private static PluginConfig.ScanTiming rescan(long intervalSeconds) {
-        return new PluginConfig.ScanTiming(true, 20L, intervalSeconds, 1L, 3000L, 5L);
+        return new PluginConfig.ScanTiming(true, 40L, intervalSeconds, 3000L, 4L);
     }
 }
