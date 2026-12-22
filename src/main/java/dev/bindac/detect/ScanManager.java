@@ -6,6 +6,7 @@ import dev.bindac.action.ActionExecutor;
 import dev.bindac.config.ModSignature;
 import dev.bindac.config.PluginConfig;
 import org.bukkit.Bukkit;
+import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.scheduler.BukkitTask;
@@ -161,6 +162,14 @@ public final class ScanManager {
         }
     }
 
+    /** Lets the player write on a sign they just placed where a probe was shown before. */
+    public void forgetPosition(UUID playerId, Block placed) {
+        ActiveScan scan = scans.get(playerId);
+        if (scan != null) {
+            scan.positions.remove(new Vector3i(placed.getX(), placed.getY(), placed.getZ()));
+        }
+    }
+
     /** Ends a player's scan without a result and drops any queued request. */
     public void cancel(UUID playerId) {
         queue.remove(playerId);
@@ -212,7 +221,7 @@ public final class ScanManager {
     }
 
     /** Called from the network thread; the scan itself ends on the main thread. */
-    private void onSendFailure(ActiveScan scan, RuntimeException failure) {
+    private void onSendFailure(ActiveScan scan, Throwable failure) {
         if (plugin.isEnabled()) {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 Player player = Bukkit.getPlayer(scan.playerId);
@@ -223,7 +232,7 @@ public final class ScanManager {
         }
     }
 
-    private void failToSend(ActiveScan scan, Player player, RuntimeException failure) {
+    private void failToSend(ActiveScan scan, Player player, Throwable failure) {
         plugin.getLogger().warning("Could not send a probe to " + player.getName()
                 + ": " + failure.getMessage());
         finish(scan, player, true);

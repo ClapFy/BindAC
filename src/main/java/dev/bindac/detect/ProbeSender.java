@@ -18,6 +18,7 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBu
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerCloseWindow;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerOpenSignEditor;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
+import io.netty.channel.ChannelFuture;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
@@ -39,7 +40,7 @@ final class ProbeSender {
      * @param onFailure called on the network thread if the packets could not be written
      */
     void sendInstant(Player player, ProbeSite site, ProbeSheet sheet,
-                     Consumer<RuntimeException> onFailure) {
+                     Consumer<Throwable> onFailure) {
         send(player, List.of(
                 new WrapperPlayServerBundle(),
                 signBlock(site),
@@ -56,7 +57,7 @@ final class ProbeSender {
      * @param onFailure called on the network thread if the packets could not be written
      */
     void sendHeld(Player player, ProbeSite site, ProbeSheet sheet,
-                  Consumer<RuntimeException> onFailure) {
+                  Consumer<Throwable> onFailure) {
         send(player, List.of(
                 signBlock(site),
                 signText(site, sheet),
@@ -75,7 +76,7 @@ final class ProbeSender {
     }
 
     private static void send(Player player, List<PacketWrapper<?>> packets,
-                             Consumer<RuntimeException> onFailure) {
+                             Consumer<Throwable> onFailure) {
         User user = PacketEvents.getAPI().getPlayerManager().getUser(player);
         if (user == null) {
             throw new IllegalStateException("the connection is not ready");
@@ -83,12 +84,32 @@ final class ProbeSender {
         // Writing from the event loop keeps other packets from landing inside the bundle.
         ChannelHelper.runInEventLoop(user.getChannel(), () -> {
             try {
-                packets.forEach(user::writePacket);
+                packets.forEach(packet -> write(user.getChannel(), packet, onFailure));
                 user.flushPackets();
             } catch (RuntimeException failure) {
                 onFailure.accept(failure);
             }
         });
+    }
+
+    /**
+     * Writes one packet the way {@link User#writePacket} does, but keeps the write's future.
+     * Encoders report their errors only there.
+     */
+    private static void write(Object channel, PacketWrapper<?> packet,
+                              Consumer<Throwable> onFailure) {
+        if (!ChannelHelper.isOpen(channel)) {
+            return;
+        }
+        Object[] buffers = PacketEvents.getAPI().getProtocolManager()
+                .transformWrappers(packet, channel, true);
+        for (Object buffer : buffers) {
+            ((ChannelFuture) ChannelHelper.write(channel, buffer)).addListener(written -> {
+                if (!written.isSuccess()) {
+                    onFailure.accept(written.cause());
+                }
+            });
+        }
     }
 
     private static PacketWrapper<?> signBlock(ProbeSite site) {
